@@ -1,155 +1,223 @@
-[![Build Status](https://travis-ci.com/bugy/script-server.svg?branch=master&status=passed)](https://travis-ci.com/bugy/script-server) [![Gitter](https://badges.gitter.im/script-server/community.svg)](https://gitter.im/script-server/community?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge)
+# TrackingAdvisories
 
-# script-server
-Script-server is a Web UI for scripts.  
+[Tiếng Việt](#tiếng-việt) · [English](#english)
 
-As an administrator, you add your existing scripts into Script server and other users would be able to execute them via a web interface.
-The UI is very straightforward and can be used by non-tech people.
+---
 
-No script modifications are needed - you configure each script in Script server and it creates the corresponding UI with parameters and takes care of validation, execution, etc.  
+## Tiếng Việt
 
-[DEMO server](https://script-server.net/)
+Repo này là **bản fork của [script-server](https://github.com/bugy/script-server)**, một giao diện web để chạy các script có sẵn (bash, Python, .bat…). Quản trị viên khai báo script bằng file JSON. Server tự sinh form nhập tham số, kiểm tra giá trị, chạy script và hiển thị output theo thời gian thực. Người dùng chỉ cần trình duyệt, không cần dòng lệnh.
 
-[Admin interface screenshots](https://github.com/bugy/script-server/wiki/Admin-interface)
+Tài liệu đầy đủ về tính năng và cấu hình nằm ở [wiki của dự án gốc](https://github.com/bugy/script-server/wiki).
 
-## Features
-- Different types of script parameters (text, flag, dropdown, file upload, etc.)
-- Real-time script output
-- Users can send input during script execution
-- Auth (optional): LDAP, Google OAuth, htpasswd file
-- Access control
-- Alerts
-- Logging and auditing
-- Formatted output support (colors, styles, cursor positioning, clearing)
-- Download of script output files
-- Execution history
-- Admin page for script configuration
+### Khác biệt so với bản gốc
 
-For more details check [how to configure a script](https://github.com/bugy/script-server/wiki/Script-config)
-or [how to configure the server](https://github.com/bugy/script-server/wiki/Server-configuration)
+Bản fork dựa trên nhánh `master` của dự án gốc tại commit `62bd38a`, cộng thêm:
 
-## Requirements
+- **Sửa lỗi tiếng Việt và ký tự không phải ASCII bị hỏng trong lịch sử chạy trên Windows.** Server ghi log bằng UTF-8 nhưng đọc lại bằng bảng mã mặc định của Windows (cp1252), nên khi script chạy xong, `Tú` bị lưu thành `TÃº`. Đã sửa trong `src/execution/logging.py`, kèm test hồi quy.
 
-### Server-side
+### Yêu cầu
 
-Python 3.7 or higher with the following modules:
+- Python 3.7 trở lên, có thư viện Tornado 5 hoặc 6
+- Node.js và npm (chỉ cần để build giao diện web)
 
-* Tornado 5 / 6
+### Cài đặt và chạy
 
-Some features can require additional modules. Such requirements are specified in a corresponding feature description.
+Các lệnh dưới đây dành cho Windows, chạy trong Git Bash, từ thư mục gốc của repo.
 
-OS support:
+**1. Cài thư viện Python** vào môi trường ảo:
 
-- Linux (main). Tested and working on Debian 10,11
-- Windows (additional). Light testing
-- macOS (additional). Light testing
+```bash
+python -m venv venv
+venv/Scripts/python -m pip install "tornado>=5,<7"
+```
 
-### Client-side
+**2. Build giao diện web** từ `web-src/` ra thư mục `web/`:
 
-Any more or less up to date browser with enabled JS
+```bash
+cd web-src
+npm install
+NODE_OPTIONS=--openssl-legacy-provider npm run build
+cd ..
+```
 
-Internet connection is **not** needed. All the files are loaded from the server.
+Cần `NODE_OPTIONS=--openssl-legacy-provider` vì dự án dùng webpack 4, bản này không chạy được trên Node 17 trở lên nếu thiếu tùy chọn đó. Hãy build từ mã nguồn thay vì dùng `tools/init.py --no-npm`: lệnh đó tải giao diện dựng sẵn của dự án gốc, có thể không khớp với backend trong repo này.
 
-## Installation
-### For production
-1. Download script-server.zip file from [Latest release](https://github.com/bugy/script-server/releases/latest) or [Dev release](https://github.com/bugy/script-server/releases/tag/dev)
-2. Create script-server folder anywhere on your PC and extract zip content to this folder
+**3. Cấu hình server** trong `conf/conf.json` (không bắt buộc; nếu không có file này, server dùng giá trị mặc định và nghe trên mọi địa chỉ mạng, cổng 5000):
 
-(For detailed steps on linux with virtualenv, please see [Installation guide](https://github.com/bugy/script-server/wiki/Installing-on-virtualenv-(linux)))
+```json
+{
+  "title": "Script Server",
+  "address": "127.0.0.1",
+  "port": 5000
+}
+```
 
-##### As a docker container
-Please find pre-built images here: https://hub.docker.com/r/bugy/script-server/tags  
-For the usage please check [this ticket](https://github.com/bugy/script-server/issues/171#issuecomment-461620836)
+`"address": "127.0.0.1"` giới hạn chỉ máy đang chạy server truy cập được. Trước khi mở cho máy khác, hãy cấu hình đăng nhập (`auth`). Xem [Server configuration](https://github.com/bugy/script-server/wiki/Server-configuration).
 
-### For development
-1. Clone/download the repository
-2. Run 'tools/init.py --no-npm' script
+**4. Khai báo script**: mỗi script là một file JSON trong `conf/runners/`. Ví dụ dưới đây khai báo một script `conf/scripts/hello.py` do bạn tự viết (repo không kèm sẵn file này):
 
-`init.py` script should be run after pulling any new changes
+```json
+{
+  "name": "Hello",
+  "script_path": "python conf/scripts/hello.py",
+  "description": "In lời chào",
+  "allowed_users": ["*"],
+  "parameters": [
+    {"name": "Tên", "param": "--name", "required": true},
+    {"name": "Số lần", "param": "--times", "type": "int", "min": 1, "default": 3},
+    {"name": "Viết hoa", "param": "--shout", "no_value": true}
+  ]
+}
+```
 
-If you are making changes to web files, use `npm run build` or `npm run serve`
+Có thể xem thêm các mẫu trong `samples/configs/` và tài liệu [Script config](https://github.com/bugy/script-server/wiki/Script-config). Server tự nhận file mới, không cần khởi động lại. Cũng có thể thêm script trên trang quản trị `admin.html`.
 
-### A issue running on OpenBSD and maybe other UNIX systems
-See [A issue running on OpenBSD and maybe other UNIX systems](https://github.com/bugy/script-server/wiki/OpenBSD-process-termination-issues).
+**5. Chạy server**:
 
+```bash
+PYTHONUTF8=1 venv/Scripts/python launcher.py
+```
 
-## Setup and run
-1. Create configurations for your scripts in *conf/runners/* folder (see [script config page](https://github.com/bugy/script-server/wiki/Script-config) for details)
-2. Launch launcher.py from script-server folder
-  * Windows command: launcher.py
-  * Linux command: ./launcher.py
-3. Add/edit scripts on the admin page
+Trong PowerShell: `$env:PYTHONUTF8=1; venv\Scripts\python launcher.py`. Trên Linux hoặc macOS: `./launcher.py`.
 
-By default, the server will run on http://localhost:5000
+Mở http://127.0.0.1:5000. Trang quản trị nằm ở http://127.0.0.1:5000/admin.html.
 
-### Server config
-All the features listed above and some other minor features can be configured in *conf/conf.json* file. 
-It is allowed not to create this file. In this case, default values will be used.
-See [server config page](https://github.com/bugy/script-server/wiki/Server-configuration) for details
+`PYTHONUTF8=1` không bắt buộc nhưng nên bật nếu script của bạn viết bằng Python và in ra tiếng Việt. Thiếu nó, trên Windows, script Python in ra theo bảng mã cp1252 và sẽ lỗi với các chữ như "ệ", "ờ".
 
-### Admin panel
-Admin panel is accessible on admin.html page (e.g. http://localhost:5000/admin.html)
+Tùy chọn dòng lệnh của `launcher.py`: `-d` thư mục cấu hình (mặc định `conf`), `-f` file cấu hình (`conf.json`), `-l` thư mục log (`logs`), `-t` thư mục tạm (`temp`), `-w` thư mục giao diện web (`web`).
 
-## Logging
+### Log
 
-All web/operating logs are written to the *logs/server.log*
-Additionally each script logs are written to separate file in *logs/processes*. File name format is
-{script\_name}\_{client\_address}\_{date}\_{time}.log.
+- Log của server: `logs/server.log`
+- Log của từng lần chạy script: `logs/processes/`
 
-## Testing/demo
+### Chạy test
 
-Script-server has bundled configs/scripts for testing/demo purposes, which are located in samples folder. You can
-link/copy these config files (samples/configs/\*.json) to server config folder (conf/runners).
+```bash
+venv/Scripts/python -m pip install parameterized
+cd src
+../venv/Scripts/python -m unittest tests.execution_logging_test.TestLoggingService
+```
 
-## Security
+Trên Windows, một số test của dự án gốc lỗi vì mặc định ký tự xuống dòng là `\n`. Ngoài ra, nếu chạy cả file `execution_logging_test.py` một lần, nhiều test sẽ lỗi dây chuyền vì Windows không xóa được file log còn mở. Hãy chạy riêng từng lớp test.
 
-I do my best to make script-server secure and invulnerable to attacks, injections or user data security. However to be
-on the safe side, it's better to run Script server only on a trusted network.  
-Any security leaks report or recommendations are greatly appreciated!
+### Bảo mật
 
-### Shell commands injection
+- Tham số người dùng nhập luôn được truyền cho script dưới dạng đối số, không bao giờ được thực thi như lệnh. Tuy vậy, chúng không được escape, nên script phải tự tránh đem giá trị đó đi thực thi.
+- **Trên Windows, chống chèn lệnh (command injection) chỉ được đảm bảo đầy đủ với file `.bat` và `.exe`.**
+- Chỉ nên chạy server trong mạng tin cậy.
 
-Script server guarantees that all user parameters are passed to an executable script as arguments and won't be executed
-under any conditions. There is no way to inject fraud command from a client-side. However, user parameters are not
-escaped, so scripts should take care of not executing them also (general recommendation for bash is at least to wrap all
-arguments in double-quotes). It's recommended to use typed parameters when appropriate, because they are validated for
-proper values and so they are harder to be subject of commands injection. Such attempts would be easier to detect also.
+### Giấy phép
 
-_Important!_ Command injection protection is fully supported for Linux, but _only_ for .bat and .exe files on Windows
+Phát hành theo [Apache License 2.0](LICENSE), giống dự án gốc. Bản quyền script-server thuộc tác giả gốc ([bugy](https://github.com/bugy)). Các thay đổi trong bản fork được liệt kê ở mục "Khác biệt so với bản gốc" và trong lịch sử commit.
 
-### XSS and CSRF
+---
 
-_(v1.0 - v1.16)_  
-Script server _is_ vulnerable to these attacks.
+## English
 
-_(v1.17+)_  
-Script server is protected against XSRF attacks via a special token.      
-XSS protection: the code is written according to
-[OWASP Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html)
-and the only **known** vulnerabilities are:
+This repository is a **fork of [script-server](https://github.com/bugy/script-server)**, a web UI for running existing scripts (bash, Python, .bat…). An administrator describes each script in a JSON file. The server generates a parameter form, validates input, runs the script and streams its output live. Users only need a browser, not a command line.
 
-* `output_format`=`html_iframe`, see the reasoning in the
-  linked [Wiki page]((https://github.com/bugy/script-server/wiki/Script-config#output_format))
+Full documentation of features and configuration is in the [upstream wiki](https://github.com/bugy/script-server/wiki).
 
-## Contribution
+### Changes from upstream
 
-If you like the project and think you could help with making it better, there are many ways you can do it:
+This fork is based on upstream `master` at commit `62bd38a`, plus:
 
-- Create a new issue for new feature proposal or a bug
-- Implement existing issues (there are quite some of them: frontend/backend, simple/complex, choose whatever you like)
-- Help with improving the documentation
-- Set up a demo server
-- Spread a word about the project to your colleagues, friends, blogs or any other channels
-- Any other things you could imagine
+- **Fix: Vietnamese and other non-ASCII text corrupted in execution history on Windows.** The server wrote logs as UTF-8 but read them back with the Windows default encoding (cp1252), so once a script finished, `Tú` was stored as `TÃº`. Fixed in `src/execution/logging.py`, with a regression test.
 
-Any contribution would be of great help and I will highly appreciate it! 
-If you have any questions, please create a new issue, or contact me via buggygm@gmail.com
+### Requirements
 
-## Asking questions
-If you have any questions, feel free to:
-- Ask in gitter: https://gitter.im/script-server/community
-- or [create a ticket](https://github.com/bugy/script-server/issues/new)
-- or contact me via email: buggygm@gmail.com (for some non-shareable questions)
+- Python 3.7 or later, with Tornado 5 or 6
+- Node.js and npm (only to build the web UI)
 
-## Special thanks
-![JetBrains logo](https://github.com/JetBrains/logos/blob/master/web/jetbrains/jetbrains.svg)
+### Setup and run
+
+The commands below are for Windows in Git Bash, run from the repository root.
+
+**1. Install Python dependencies** into a virtual environment:
+
+```bash
+python -m venv venv
+venv/Scripts/python -m pip install "tornado>=5,<7"
+```
+
+**2. Build the web UI** from `web-src/` into `web/`:
+
+```bash
+cd web-src
+npm install
+NODE_OPTIONS=--openssl-legacy-provider npm run build
+cd ..
+```
+
+`NODE_OPTIONS=--openssl-legacy-provider` is needed because the project uses webpack 4, which fails on Node 17 and later without it. Build from source rather than with `tools/init.py --no-npm`: that command downloads the upstream prebuilt UI, which may not match this repository's backend.
+
+**3. Configure the server** in `conf/conf.json`. The file is optional; without it the server uses defaults and listens on all network interfaces, port 5000.
+
+```json
+{
+  "title": "Script Server",
+  "address": "127.0.0.1",
+  "port": 5000
+}
+```
+
+`"address": "127.0.0.1"` allows access only from the machine running the server. Configure authentication (`auth`) before exposing it to other machines. See [Server configuration](https://github.com/bugy/script-server/wiki/Server-configuration).
+
+**4. Add scripts**: one JSON file per script in `conf/runners/`. The example below describes a script of your own at `conf/scripts/hello.py` (not included in the repository):
+
+```json
+{
+  "name": "Hello",
+  "script_path": "python conf/scripts/hello.py",
+  "description": "Prints a greeting",
+  "allowed_users": ["*"],
+  "parameters": [
+    {"name": "Name", "param": "--name", "required": true},
+    {"name": "Times", "param": "--times", "type": "int", "min": 1, "default": 3},
+    {"name": "Shout", "param": "--shout", "no_value": true}
+  ]
+}
+```
+
+More examples are in `samples/configs/`, and the format is documented in [Script config](https://github.com/bugy/script-server/wiki/Script-config). New files are picked up without a restart. Scripts can also be added from the admin page, `admin.html`.
+
+**5. Run the server**:
+
+```bash
+PYTHONUTF8=1 venv/Scripts/python launcher.py
+```
+
+In PowerShell: `$env:PYTHONUTF8=1; venv\Scripts\python launcher.py`. On Linux or macOS: `./launcher.py`.
+
+Open http://127.0.0.1:5000. The admin page is at http://127.0.0.1:5000/admin.html.
+
+`PYTHONUTF8=1` is optional but recommended when your scripts are written in Python and print non-ASCII text. Without it, on Windows, Python scripts write their output in cp1252 and fail on characters such as "ệ" or "ờ".
+
+`launcher.py` options: `-d` config folder (default `conf`), `-f` config file (`conf.json`), `-l` log folder (`logs`), `-t` temp folder (`temp`), `-w` web UI folder (`web`).
+
+### Logs
+
+- Server log: `logs/server.log`
+- One log per script execution: `logs/processes/`
+
+### Running tests
+
+```bash
+venv/Scripts/python -m pip install parameterized
+cd src
+../venv/Scripts/python -m unittest tests.execution_logging_test.TestLoggingService
+```
+
+On Windows, some upstream tests fail because they assume `\n` line endings. Running all of `execution_logging_test.py` at once also makes many tests fail in a cascade, because Windows cannot delete a log file that one test leaves open. Run one test class at a time.
+
+### Security
+
+- User parameters are always passed to scripts as arguments and are never executed as commands. They are not escaped, though, so scripts must not execute them either.
+- **On Windows, command injection protection is fully supported only for `.bat` and `.exe` files.**
+- Run the server on a trusted network only.
+
+### License
+
+Released under the [Apache License 2.0](LICENSE), like upstream. script-server is copyright its original author ([bugy](https://github.com/bugy)). Changes made in this fork are listed under "Changes from upstream" and in the commit history.
