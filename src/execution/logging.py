@@ -353,8 +353,9 @@ class ExecutionLoggingService:
             LOGGER.warning('find_log: file for %s id not found', execution_id)
             return None
 
-        file_content = file_utils.read_file(os.path.join(self._output_folder, indexed_log.filename),
-                                            keep_newlines=True)
+        log_file_path = os.path.join(self._output_folder, indexed_log.filename)
+        with open(log_file_path, 'r', encoding=ENCODING, errors='replace', newline='') as f:
+            file_content = f.read()
         log = file_content.split(OUTPUT_STARTED_MARKER, 1)[1]
         return _lstrip_any_linesep(log)
 
@@ -465,14 +466,17 @@ class ExecutionLoggingService:
 
     @staticmethod
     def _write_post_execution_info(log_file_path, exit_code):
-        file_content = file_utils.read_file(log_file_path, keep_newlines=True)
+        # Work on raw bytes: the log is written as ENCODING, and decoding it with the platform
+        # default encoding (e.g. cp1252 on Windows) would corrupt non-ASCII text on rewrite
+        file_content = file_utils.read_file(log_file_path, byte_content=True)
 
-        file_parts = file_content.split(OUTPUT_STARTED_MARKER + os.linesep, 1)
+        marker_line = (OUTPUT_STARTED_MARKER + os.linesep).encode(ENCODING)
+        file_parts = file_content.split(marker_line, 1)
         parameters_text = file_parts[0]
-        parameters_text += 'exit_code:' + str(exit_code) + os.linesep
+        parameters_text += ('exit_code:' + str(exit_code) + os.linesep).encode(ENCODING)
 
-        new_content = parameters_text + OUTPUT_STARTED_MARKER + os.linesep + file_parts[1]
-        file_utils.write_file(log_file_path, new_content.encode(ENCODING), byte_content=True)
+        new_content = parameters_text + marker_line + file_parts[1]
+        file_utils.write_file(log_file_path, new_content, byte_content=True)
 
     def _can_access(self, entry_user_id, user_id, system_call=False):
         if is_same_user(entry_user_id, user_id):

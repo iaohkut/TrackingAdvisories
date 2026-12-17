@@ -230,6 +230,20 @@ class TestLoggingService(unittest.TestCase):
         summary = self.logging_service.get_history_entries('userX')[0]
         self.validate_history_summary(summary, id='1', exit_code=13)
 
+    def test_non_ascii_text_when_post_execution_info_written(self):
+        # Characters chosen to decode without errors in cp1252 as well, so a reader using the
+        # platform default encoding (e.g. Windows) silently produces mojibake instead of failing
+        self.simulate_logging(execution_id='1',
+                              command='hello.py --name Tú',
+                              log_lines=['Xin chào, Tú!', 'XIN CHÀO'],
+                              exit_code=13)
+
+        entry = self.logging_service.find_history_entry('1', 'userX')
+        self.validate_history_entry(entry, id='1', command='hello.py --name Tú', exit_code=13)
+
+        log = self.logging_service.find_log('1')
+        self.assertEqual(['Xin chào, Tú!', 'XIN CHÀO'], log.splitlines())
+
     def test_exit_code_when_no_post_execution_call(self):
         self.simulate_logging(execution_id='1', log_lines=['text'], exit_code=13, write_post_execution_info=False)
 
