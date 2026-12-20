@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "macros.html" import job_table %}
+{% block title %}Jobs · Vuln Tracker{% endblock %}
+{% block crumbs %}/ Jobs{% endblock %}
+{% block content %}
+<section>
+  <h2>Jobs</h2>
+  {{ job_table(jobs, True) }}
+</section>
+{% endblock %}

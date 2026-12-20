@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% from "macros.html" import sev, life, run_button, job_table, queue_table %}
+{% block title %}Advisory {{ f.id }} · {{ p.name }}{% endblock %}
+{% block crumbs %}/ <a href="/p/{{ p.slug|urlencode }}">{{ p.name }}</a> / <a href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}">{{ f.id }}</a> / advisory{% endblock %}
+{% block content %}
+<section class="head">
+  <h1>Advisory — {{ f.id }} {{ f.title }}</h1>
+  <p class="chips">{{ sev(f.severity) }} {{ life(f) }}</p>
+  <p class="sub">Bản nháp nằm ở <code>report/{{ f.id }}-advisory-draft.json</code>. Không có gì được gửi đi cho tới khi
+    bạn bấm Submit ở cuối trang, và chỉ tới repo trong danh sách cho phép.</p>
+</section>
+
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+{% if saved %}<div class="notice">Đã lưu bản nháp.</div>{% endif %}
+{% if submitted %}<div class="notice">Đã submit. Xem kết quả trong bảng "Đã submit" bên dưới.</div>{% endif %}
+{% if queued %}<div class="notice">GitHub đang giới hạn số báo cáo (rate limit), nên báo cáo chưa được tạo. Đã đưa vào hàng đợi bên dưới{% if AUTOSEND %}; tracker sẽ tự gửi lại khi hết thời gian chờ{% endif %}.</div>{% endif %}
+{% if removed %}<div class="notice">Đã xóa khỏi hàng đợi.</div>{% endif %}
+
+<section>
+  <h2>1. Soạn bản nháp</h2>
+  {{ run_button(p, 'advisory_draft', csrf, f, 'Để Claude soạn lại bản nháp' if draft else 'Để Claude soạn bản nháp') }}
+  {% if jobs %}<div class="sub">Lần soạn gần nhất: {% for j in jobs[:3] %}<a href="/jobs/{{ j.id }}">#{{ j.id }}</a> ({{ j.status }}){% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+</section>
+
+<section>
+  <h2>2. Đọc và sửa</h2>
+  {% set d = draft or {} %}
+  <form method="post" action="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/advisory" class="edit">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="a-summary">summary</label>
+    <input id="a-summary" name="summary" value="{{ d.summary or '' }}" maxlength="1024" required>
+    <label for="a-severity">severity</label>
+    <select id="a-severity" name="severity">{% for s in GH_SEVERITIES %}<option{% if (d.severity or f.severity|lower) == s %} selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+    <label for="a-cvss">cvss_vector</label>
+    <input id="a-cvss" name="cvss_vector" value="{{ d.cvss_vector or '' }}" placeholder="CVSS:3.1/AV:N/… (nếu có, GitHub dùng vector thay cho severity)">
+    <label for="a-cwe">cwe_ids</label>
+    <input id="a-cwe" name="cwe_ids" value="{{ (d.cwe_ids or [])|join(', ') }}" placeholder="CWE-79, CWE-80">
+    <label for="a-eco">ecosystem</label>
+    <select id="a-eco" name="ecosystem">{% for e in ECOSYSTEMS %}<option{% if (d.ecosystem or 'other') == e %} selected{% endif %}>{{ e }}</option>{% endfor %}</select>
+    <label for="a-pkg">package_name</label>
+    <input id="a-pkg" name="package_name" value="{{ d.package_name or '' }}" required>
+    <label for="a-range">vulnerable_version_range</label>
+    <input id="a-range" name="vulnerable_version_range" value="{{ d.vulnerable_version_range or f.get('affected_versions') or '' }}" required>
+    <label for="a-patched">patched_versions</label>
+    <input id="a-patched" name="patched_versions" value="{{ d.patched_versions or '' }}">
+    <label for="a-funcs">vulnerable_functions</label>
+    <input id="a-funcs" name="vulnerable_functions" value="{{ (d.vulnerable_functions or [])|join(', ') }}">
+    <label for="a-desc">description</label>
+    <textarea id="a-desc" name="description" rows="22" class="mono" required>{{ d.description or '' }}</textarea>
+    <span></span>
+    <div class="form-foot"><button type="submit">Lưu bản nháp</button></div>
+  </form>
+</section>
+
+{% if preview %}
+<section>
+  <h2>3. Xem trước</h2>
+  <p class="sub">Đây là nội dung khi submit thử (có nhãn [TEST]). Khi submit thật lên repo của chính target thì không có nhãn.</p>
+  <h3>{{ preview.summary }}</h3>
+  <article class="md">{{ preview.description|markdown }}</article>
+  <details><summary>Payload JSON gửi lên GitHub</summary><pre class="raw">{{ preview|tojson(indent=2) }}</pre></details>
+</section>
+{% endif %}
+
+<section>
+  <h2>4. Submit</h2>
+  {% if not SUBMIT_REPOS %}
+  <p class="muted">Submit đang tắt. Chạy tracker với <code>--submit-repo owner/repo</code> để cho phép một repo đích.</p>
+  {% elif not preview %}
+  <p class="muted">Cần một bản nháp hợp lệ trước khi submit.</p>
+  {% else %}
+  <form method="post" action="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/advisory/submit" class="edit">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="s-dest">Repo đích</label>
+    <select id="s-dest" name="destination">
+      {% for r in SUBMIT_REPOS %}<option value="{{ r }}">{{ r }} — {{ 'THẬT: repo của target' if modes[r] == 'real' else 'THỬ: không phải repo của target' }}</option>{% endfor %}
+    </select>
+    <label for="s-method">Cách gửi</label>
+    <select id="s-method" name="method">
+      <option value="draft">draft: tạo draft advisory riêng tư trên repo (tài khoản cần quyền admin)</option>
+      <option value="report">report: private vulnerability report (repo phải bật PVR)</option>
+    </select>
+    <span class="label-like">Tài khoản</span>
+    <span>{{ account or 'tài khoản đang hoạt động của gh' }}{% if own_repo %} · repo của target: <code>{{ own_repo }}</code>{% endif %}</span>
+    <span></span>
+    <label class="check"><input type="checkbox" name="reviewed" value="yes"> Tôi đã đọc bản nháp và payload ở trên</label>
+    {% if f.reported_via %}
+    <span></span>
+    <label class="check"><input type="checkbox" name="other_channel" value="yes"> Finding này đã gửi thật qua {{ f.reported_via|join(', ') }}. Vendor yêu cầu gửi thêm qua GitHub (khi gửi thật lên repo của target)</label>
+    {% endif %}
+    <label for="s-confirm">Gõ lại repo đích</label>
+    <input id="s-confirm" name="confirm" autocomplete="off" placeholder="owner/repo">
+    <span></span>
+    <div class="form-foot">
+      <button type="submit" class="danger">Submit lên GitHub</button>
+      <span class="sub">Submit thử: summary có "[TEST]", findings.json không đổi. Mỗi finding chỉ submit một lần cho mỗi repo.</span>
+    </div>
+  </form>
+  {% endif %}
+
+  {% if queue %}
+  <h3>Hàng đợi</h3>
+  <p class="sub">GitHub giới hạn mỗi tài khoản 5 báo cáo/repo và 25 báo cáo/ngày, mỗi repo nhận tối đa 10 báo cáo/ngày từ mọi
+    người cộng lại (mặc định). Báo cáo bị chặn được giữ đúng nội dung đã duyệt và gửi lại khi hết 24 giờ. Mục "không rõ" không bao giờ tự gửi lại.</p>
+  {{ queue_table(p, queue, csrf, actions=True) }}
+  {% endif %}
+
+  {% if submissions %}
+  <h3>Đã submit</h3>
+  <table>
+    <thead><tr><th>Lúc</th><th>Repo</th><th>Cách</th><th>Loại</th><th>Kết quả</th></tr></thead>
+    <tbody>
+    {% for s in submissions %}
+      <tr>
+        <td class="nowrap">{{ s.ts[:16]|replace('T', ' ') }}</td>
+        <td>{{ s.destination }}</td>
+        <td>{{ s.method }}</td>
+        <td>{{ 'THỬ' if s.mode == 'test' else 'THẬT' }}</td>
+        <td>{% if s.ok %}{% if s.url|http_url %}<a href="{{ s.url }}" rel="noreferrer">{{ s.ghsa_id }}</a>{% else %}{{ s.ghsa_id }}{% endif %}
+            {% else %}<span class="warn-text">{{ s.error }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</section>
+{% endblock %}

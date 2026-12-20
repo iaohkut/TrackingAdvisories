@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% from "macros.html" import sev, life, deadline, run_button, job_table, queue_table, queue_state %}
+{% block title %}{{ p.name }} · Vuln Tracker{% endblock %}
+{% block crumbs %}/ {{ p.name }}{% endblock %}
+{% block content %}
+<section class="head">
+  <h1>{{ p.name }}</h1>
+  <dl class="meta">
+    {% if p.repo_url|http_url %}<dt>Repo</dt><dd><a href="{{ p.repo_url }}" rel="noreferrer">{{ p.repo_url }}</a></dd>{% endif %}
+    <dt>Thư mục</dt><dd><code>{{ p.path }}</code></dd>
+    {% if p.commit %}<dt>Commit</dt><dd><code>{{ p.branch or 'detached' }} @ {{ p.commit }}</code></dd>{% endif %}
+    <dt>Scan</dt><dd>{{ p.scan_date or '—' }}</dd>
+    <dt>Giai đoạn</dt><dd>{{ p.phase }}</dd>
+  </dl>
+</section>
+
+{% if p.error %}<div class="alert">{{ p.error }}</div>{% endif %}
+{% if created %}<div class="notice">Đã tạo findings/findings.json. Các finding giờ đã sửa được.</div>{% endif %}
+
+{% if not p.has_index and p.findings %}
+<section>
+  <h2>Chưa có findings.json</h2>
+  <p>Target này chỉ có các file <code>VULN-*.md</code> (định dạng cũ), nên chưa sửa được trạng thái.
+     Tạo <code>findings/findings.json</code> từ {{ p.findings|length }} finding đang hiển thị bên dưới để
+     dashboard, MCP và các skill <code>/vuln-*</code> cùng dùng chung một file. Các file <code>.md</code> không bị đổi.</p>
+  <form method="post" action="/p/{{ p.slug|urlencode }}/init-index">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit">Tạo findings.json</button>
+  </form>
+</section>
+{% endif %}
+
+{% if p.next_actions %}
+<section>
+  <h2>Việc tiếp theo</h2>
+  <ul class="actions">{% for a in p.next_actions %}<li><code>{{ a }}</code></li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<section class="cols">
+  <div>
+    <h2>Chạy skill</h2>
+    {{ run_button(p, 'status', csrf) }}
+    {{ run_button(p, 'report', csrf) }}
+    <p class="sub">/vuln-lab và soạn advisory nằm ở trang từng finding. /vuln-pr, /vuln-email, /vuln-full không chạy từ web
+      vì chúng tự gửi ra ngoài; submit advisory đi qua bước duyệt ở trang advisory.</p>
+  </div>
+  <div>
+    <h2>Job gần đây</h2>
+    {{ job_table(jobs) }}
+  </div>
+</section>
+
+{% if p.pvr_queue %}
+<section>
+  <h2>Hàng đợi gửi báo cáo <span class="count">{{ p.pvr_queue|length }}</span></h2>
+  <p class="sub">Báo cáo chưa gửi được vì rate limit của GitHub (hoặc lỗi), lưu ở <code>report/pvr-queue/</code>. Gửi lại hoặc xóa ở trang advisory của từng finding.</p>
+  {{ queue_table(p, p.pvr_queue) }}
+</section>
+{% endif %}
+
+{% if p.warnings %}
+<section>
+  <h2>Cảnh báo dữ liệu</h2>
+  <ul class="warnings">{% for w in p.warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+<section>
+  <h2>Findings <span class="count">{{ shown|length }}{% if shown|length != p.findings|length %} / {{ p.findings|length }}{% endif %}</span></h2>
+  {% if p.findings %}
+  <div class="filters">
+    <a href="?{% if severity %}severity={{ severity|urlencode }}{% endif %}" class="{{ 'on' if not state }}">Tất cả</a>
+    {% for k, n in p.lifecycle_counts.items() if n %}
+      <a href="?state={{ k }}{% if severity %}&amp;severity={{ severity|urlencode }}{% endif %}" class="{{ 'on' if state == k }}">{{ LIFECYCLE[k] }} {{ n }}</a>
+    {% endfor %}
+    <span class="sep"></span>
+    {% for s, n in p.severity_counts.items() if n %}
+      <a href="?severity={{ s }}{% if state %}&amp;state={{ state|urlencode }}{% endif %}" class="{{ 'on' if severity == s }}">{{ s }} {{ n }}</a>
+    {% endfor %}
+    {% if severity %}<a href="?{% if state %}state={{ state|urlencode }}{% endif %}">× bỏ lọc severity</a>{% endif %}
+  </div>
+  <table>
+    <thead><tr><th>ID</th><th>Severity</th><th>Trạng thái</th><th>Tiêu đề</th><th>Vị trí</th><th>Advisory / CVE</th><th>Hạn</th></tr></thead>
+    <tbody>
+    {% for f in shown %}
+      <tr>
+        <td class="nowrap"><a class="strong" href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}">{{ f.id }}</a></td>
+        <td>{{ sev(f.severity) }}</td>
+        <td>{{ life(f) }}{% for e in p.queued(f.id) %} {{ queue_state(e) }}{% endfor %}</td>
+        <td>{{ f.title }}
+          <div class="sub">{{ f.get('vulnerability_class') or '' }}{% if f.get('cwe_id') %} · {{ f.get('cwe_id') }}{% endif %}{% if f.get('cvss_score') %} · CVSS {{ f.get('cvss_score') }}{% endif %}</div>
+        </td>
+        <td><code class="loc">{{ f.get('file') or '—' }}{% if f.get('line') %}:{{ f.get('line') }}{% endif %}</code></td>
+        <td>
+          {% if f.get('cve_id') %}<div class="nowrap">{{ f.get('cve_id') }}</div>{% endif %}
+          {% if f.get('advisory_url')|http_url %}<a href="{{ f.get('advisory_url') }}" rel="noreferrer">advisory</a>{% endif %}
+          {% if f.reported_via %}<div class="sub">{{ f.reported_via|join(', ') }}</div>{% endif %}
+          {% if not f.get('cve_id') and not f.get('advisory_url') and not f.reported_via %}<span class="muted">—</span>{% endif %}
+        </td>
+        <td>{{ deadline(f) }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="7" class="muted">Không có finding khớp bộ lọc.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">{{ 'Chưa có findings/findings.json.' if not p.has_index else 'findings.json chưa có finding nào.' }}</p>
+  {% endif %}
+</section>
+
+{% if p.disclosure_log %}
+<section>
+  <h2>Disclosure log</h2>
+  <table>
+    <thead><tr><th>Ngày</th><th>Finding</th><th>Kênh</th><th>Người nhận</th><th>Kết quả</th></tr></thead>
+    <tbody>
+    {% for r in p.disclosure_log %}
+      <tr><td>{{ r.date }}</td><td>{{ r.vuln_id }}</td><td>{{ r.channel }}</td><td>{{ r.recipient }}</td><td>{{ r.status }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if p.advisory_links %}
+<section>
+  <h2>Link advisory trong report/</h2>
+  <ul class="files">{% for u in p.advisory_links %}<li><a href="{{ u }}" rel="noreferrer">{{ u }}</a></li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if events %}
+<section>
+  <h2>Thay đổi gần đây</h2>
+  <ul class="timeline">
+    {% for e in events %}<li><span class="sub">{{ e.ts }} · {{ e.actor }}</span>
+      {% if e.finding_id %}<a href="/p/{{ p.slug|urlencode }}/f/{{ e.finding_id|urlencode }}">{{ e.finding_id }}</a>{% endif %}
+      {% if e.action == 'update' %}{% for k, ch in e.detail.changed.items() %}<code>{{ k }}</code> → {{ ch[1] if ch[1] is not none else '—' }}{% if not loop.last %}, {% endif %}{% endfor %}
+      {% elif e.action == 'put_report' %}ghi {{ e.detail.file }}
+      {% elif e.action == 'init_index' %}tạo findings.json ({{ e.detail.findings|length }} finding)
+      {% else %}{{ e.action }}{% endif %}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<section class="cols">
+  {% for title, items in [('Report', p.reports), ('Catalog', p.catalog), ('Output của scanner', p.tool_outputs)] %}
+  <div>
+    <h2>{{ title }}</h2>
+    {% if items %}
+    <ul class="files">
+      {% for a in items %}<li><a href="/p/{{ p.slug|urlencode }}/file?path={{ a.rel|urlencode }}">{{ a.name }}</a> <span class="muted">{{ a.size|size }}</span></li>{% endfor %}
+    </ul>
+    {% else %}<p class="muted">Trống</p>{% endif %}
+  </div>
+  {% endfor %}
+</section>
+{% endblock %}

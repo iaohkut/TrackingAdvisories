@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "macros.html" import sev, life, deadline %}
+{% block content %}
+<section class="tiles">
+  <div class="tile"><b>{{ projects|length }}</b><span>Repo</span></div>
+  <div class="tile"><b>{{ finding_count }}</b><span>Findings</span></div>
+  <div class="tile"><b>{{ totals.candidate }}</b><span>Chờ verify</span></div>
+  <div class="tile accent"><b>{{ totals.verified }}</b><span>Sẵn sàng disclose</span></div>
+  <div class="tile"><b>{{ totals.reported + totals.acknowledged + totals.fixed }}</b><span>Đã báo vendor</span></div>
+  <div class="tile"><b>{{ totals.cve }}</b><span>Có CVE</span></div>
+  <div class="tile {{ 'warn' if urgent else '' }}"><b>{{ urgent }}</b><span>Hạn ≤ 14 ngày / quá hạn</span></div>
+</section>
+
+{% if deadlines %}
+<section>
+  <h2>Hạn disclosure</h2>
+  <table>
+    <thead><tr><th>Hạn</th><th>Repo</th><th>Finding</th><th>Trạng thái</th></tr></thead>
+    <tbody>
+    {% for p, f in deadlines %}
+      <tr>
+        <td>{{ deadline(f) }}</td>
+        <td><a href="/p/{{ p.slug|urlencode }}">{{ p.name }}</a></td>
+        <td><a href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}">{{ f.id }}</a> {{ f.title }}</td>
+        <td>{{ life(f) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+<section>
+  <h2>Repo</h2>
+  {% if not projects %}
+  <div class="empty">
+    <p>Chưa tìm thấy target nào. Mỗi target là một thư mục có <code>findings/</code>.</p>
+    <p>Đang tìm trong:</p>
+    <ul>{% for r in roots %}<li><code>{{ r }}</code>{% if not r.is_dir() %} — không tồn tại{% endif %}</li>{% endfor %}</ul>
+    <p>Chạy lại với <code>--root &lt;thư mục&gt;</code> hoặc đặt biến <code>VULN_TRACKER_ROOTS</code>.</p>
+  </div>
+  {% else %}
+  <table>
+    <thead>
+      <tr><th>Repo</th><th>Scan</th><th>Giai đoạn</th><th>Severity</th><th>Vòng đời</th><th>Hạn gần nhất</th></tr>
+    </thead>
+    <tbody>
+    {% for p in projects %}
+      <tr>
+        <td>
+          <a class="strong" href="/p/{{ p.slug|urlencode }}">{{ p.name }}</a>
+          {% if p.repo_url|http_url %}<div class="sub">{{ p.repo_url }}</div>{% endif %}
+          {% if p.warnings %}<div class="sub warn-text">{{ p.warnings|length }} cảnh báo dữ liệu</div>{% endif %}
+        </td>
+        <td class="nowrap">{{ p.scan_date or '—' }}</td>
+        <td>{% if p.error %}<span class="warn-text">{{ p.phase }}</span>{% else %}{{ p.phase }}{% endif %}
+          {% if p.pvr_queue %}<div class="sub"><span class="q q-waiting">{{ p.pvr_queue|length }} báo cáo trong hàng đợi</span></div>{% endif %}</td>
+        <td><div class="chips">
+          {% for s, n in p.severity_counts.items() if n %}<span class="sev sev-{{ s|lower }}">{{ s[0] }} {{ n }}</span>{% else %}<span class="muted">—</span>{% endfor %}
+        </div></td>
+        <td><div class="chips">
+          {% for k, n in p.lifecycle_counts.items() if n %}<span class="life life-{{ k }}">{{ LIFECYCLE[k] }} {{ n }}</span>{% else %}<span class="muted">—</span>{% endfor %}
+        </div></td>
+        <td>{% if p.next_deadline %}{{ deadline(p.next_deadline) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <p class="foot">Nguồn: {% for r in roots %}<code>{{ r }}</code>{% if not loop.last %}, {% endif %}{% endfor %} · đọc lại mỗi lần tải trang</p>
+</section>
+{% endblock %}

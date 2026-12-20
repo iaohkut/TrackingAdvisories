@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "macros.html" import job_status, event, where_badge %}
+{% block title %}Job #{{ job.id }} · Vuln Tracker{% endblock %}
+{% block crumbs %}/ <a href="/jobs">Jobs</a> / #{{ job.id }}{% endblock %}
+{% block content %}
+<section class="head" id="job" data-id="{{ job.id }}" data-finished="{{ 1 if finished else 0 }}"
+         data-after="{{ items[-1].n if items else -1 }}">
+  <h1>Job #{{ job.id }} — {{ kind.label if kind else job.kind }}</h1>
+  <p class="chips">{{ job_status(job.status) }}
+    <a href="/p/{{ job.slug|urlencode }}">{{ job.slug }}</a>
+    {% if job.finding_id %}/ <a href="/p/{{ job.slug|urlencode }}/f/{{ job.finding_id|urlencode }}">{{ job.finding_id }}</a>{% endif %}
+  </p>
+  <dl class="meta">
+    <dt>Tạo</dt><dd>{{ job.created_at }} · {{ job.actor }}</dd>
+    <dt>Chạy ở</dt><dd>{{ where_badge(job.isolation) }}
+      {% if job.isolation == 'container' %}<code>vt-job-{{ job.id }}</code> · chỉ có thư mục target, không có Docker, gh, keyring hay thông tin đăng nhập GitHub
+      {% elif job.isolation == 'host' %}trên máy, không cô lập bằng container{% endif %}</dd>
+    {% if job.started_at %}<dt>Bắt đầu</dt><dd>{{ job.started_at }}</dd>{% endif %}
+    {% if job.finished_at %}<dt>Kết thúc</dt><dd>{{ job.finished_at }}{% if job.exit_code is not none %} · mã thoát {{ job.exit_code }}{% endif %}</dd>{% endif %}
+    {% if job.cost_usd is not none %}<dt>Chi phí</dt><dd>${{ '%.2f'|format(job.cost_usd) }}</dd>{% endif %}
+  </dl>
+  {% if job.error %}<div class="alert">{{ job.error }}</div>{% endif %}
+  {% if job.kind == 'advisory_draft' and job.status == 'succeeded' %}
+  <div class="notice">Đã có bản nháp. <a href="/p/{{ job.slug|urlencode }}/f/{{ job.finding_id|urlencode }}/advisory">Đọc và duyệt bản nháp</a></div>
+  {% endif %}
+  {% if not finished %}
+  <form method="post" action="/jobs/{{ job.id }}/cancel">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="secondary">Dừng job</button>
+  </form>
+  {% endif %}
+</section>
+
+<section>
+  <details><summary>Prompt gửi cho Claude</summary><pre class="raw">{{ job.prompt }}</pre></details>
+</section>
+
+<section>
+  <h2>Diễn biến {% if not finished %}<span class="count">đang chạy…</span>{% endif %}</h2>
+  <ol id="log" class="events">
+    {% for item in items %}{{ event(item) }}{% endfor %}
+  </ol>
+  {% if not items and finished %}<p class="muted">Không có output.</p>{% endif %}
+</section>
+<script src="{{ url_for('static', path='job.js') }}"></script>
+{% endblock %}

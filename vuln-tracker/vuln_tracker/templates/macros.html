@@ -1,0 +1,97 @@
+{% macro sev(s) -%}
+<span class="sev sev-{{ s|lower }}">{{ s }}</span>
+{%- endmacro %}
+{% macro life(f) -%}
+<span class="life life-{{ f.lifecycle }}">{{ f.lifecycle_label }}</span>
+{%- endmacro %}
+{% macro deadline(f) -%}
+{% if f.deadline and f.deadline_level == 'closed' %}<span class="dl muted" title="Đã có bản vá / CVE">{{ f.deadline.isoformat() }} · đã xong</span>
+{%- elif f.deadline %}<span class="dl dl-{{ f.deadline_level }}">{{ f.deadline.isoformat() }}
+  {%- if f.days_left < 0 %} · quá {{ -f.days_left }} ngày{% else %} · còn {{ f.days_left }} ngày{% endif %}
+  {%- if f.deadline_computed %} <abbr title="Tính từ vendor_ack_date + 90 ngày">*</abbr>{% endif %}</span>
+{%- else %}<span class="muted">—</span>{% endif %}
+{%- endmacro %}
+{% macro job_status(s) -%}
+<span class="job job-{{ s }}">{{ {'queued': 'Đang chờ', 'running': 'Đang chạy', 'succeeded': 'Xong', 'failed': 'Lỗi', 'cancelled': 'Đã dừng', 'interrupted': 'Bị ngắt'}.get(s, s) }}</span>
+{%- endmacro %}
+{% macro event(item) -%}
+<li class="ev ev-{{ item.kind }}{% if item.error %} ev-failed{% endif %}">
+  {% if item.kind == 'tool' %}<div class="ev-head">{{ item.tool }}</div>
+  {% elif item.kind in ('output', 'error', 'text', 'result') %}<div class="ev-head">{{ {'output': 'Kết quả', 'error': 'Lỗi', 'text': 'Claude', 'result': 'Kết thúc'}[item.kind] }}</div>{% endif %}
+  {% if item.kind in ('text', 'info') %}<div class="ev-body">{{ item.text }}</div>{% else %}<pre class="ev-body">{{ item.text }}</pre>{% endif %}
+  {% if item.meta %}<div class="sub">{{ item.meta }}</div>{% endif %}
+  {% for d in item.denied or [] %}<div class="warn-text">Bị chặn: {{ d }}</div>{% endfor %}
+</li>
+{%- endmacro %}
+{% macro job_table(jobs, show_project=False) -%}
+{% if jobs %}
+<table>
+  <thead><tr><th>#</th>{% if show_project %}<th>Target</th>{% endif %}<th>Việc</th><th>Trạng thái</th><th>Chạy ở</th><th>Tạo</th><th>Chi phí</th></tr></thead>
+  <tbody>
+  {% for j in jobs %}
+    <tr>
+      <td><a class="strong" href="/jobs/{{ j.id }}">#{{ j.id }}</a></td>
+      {% if show_project %}<td><a href="/p/{{ j.slug|urlencode }}">{{ j.slug }}</a></td>{% endif %}
+      <td>{{ JOB_KINDS[j.kind].label if j.kind in JOB_KINDS else j.kind }}{% if j.finding_id %} · {{ j.finding_id }}{% endif %}</td>
+      <td>{{ job_status(j.status) }}</td>
+      <td>{{ where_badge(j.isolation) or '—' }}</td>
+      <td class="nowrap">{{ j.created_at[:16]|replace('T', ' ') }}</td>
+      <td>{% if j.cost_usd is not none %}${{ '%.2f'|format(j.cost_usd) }}{% else %}<span class="muted">—</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">Chưa có job nào.</p>{% endif %}
+{%- endmacro %}
+{% macro where_badge(where) -%}
+{% if where == 'container' %}<span class="iso iso-container">container</span>{% elif where == 'host' %}<span class="iso iso-host">trên máy</span>{% endif %}
+{%- endmacro %}
+{% macro run_button(p, kind, csrf, finding=None, label=None) -%}
+{% set placed = RUNNER.placement(kind) %}
+<form method="post" action="/p/{{ p.slug|urlencode }}/jobs" class="run">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="kind" value="{{ kind }}">
+  {% if finding %}<input type="hidden" name="finding_id" value="{{ finding.id }}">{% endif %}
+  <button type="submit" class="secondary"{% if not placed[0] %} disabled{% endif %}>{{ label or JOB_KINDS[kind].label }}{% if finding and not label %} {{ finding.id }}{% endif %}</button>
+  {{ where_badge(placed[0]) }}
+  <span class="sub">{{ JOB_KINDS[kind].description }} · {{ placed[1] }}</span>
+</form>
+{%- endmacro %}
+{% macro queue_state(e) -%}
+{% if e.status == 'waiting' %}<span class="q q-waiting">{{ 'Chờ hết rate limit' if e.reason == 'rate_limited' else 'Xếp sau báo cáo bị rate limit' }}</span>
+{%- elif e.reason == 'unknown' %}<span class="q q-unknown">Không rõ đã tới GitHub chưa</span>
+{%- else %}<span class="q q-rejected">GitHub từ chối</span>{% endif %}
+{%- endmacro %}
+{% macro queue_table(p, entries, csrf=None, actions=False) -%}
+<table>
+  <thead><tr><th>Finding</th><th>Repo đích</th><th>Trạng thái</th><th>Gửi lại sau (UTC)</th><th>Lần thử</th><th>Lỗi gần nhất</th><th>Tự gửi</th>{% if actions %}<th></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for e in entries %}
+    {% set blockers = QUEUE_BLOCKERS(p, e) %}
+    {% set due = QUEUE_DUE(e) %}
+    <tr>
+      <td class="nowrap"><a class="strong" href="/p/{{ p.slug|urlencode }}/f/{{ e.finding_id|urlencode }}/advisory">{{ e.finding_id }}</a><div class="sub">{{ e.severity or '' }}</div></td>
+      <td>{{ e.repo }}<div class="sub">{{ e.method }} · {{ 'THẬT' if e.mode == 'real' else 'THỬ' }} · {{ e.account or '?' }}</div></td>
+      <td>{{ queue_state(e) }}<div class="sub">xếp hàng bởi {{ e.queued_by }} lúc {{ (e.queued_at or '')[:16]|replace('T', ' ') }}</div></td>
+      <td class="nowrap">{% if e.not_before %}{{ e.not_before[:16]|replace('T', ' ') }}{% if due %} <span class="sub">· đã tới lúc</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ e.attempts }}</td>
+      <td><span class="sub">{{ e.last_error or '' }}</span></td>
+      <td>{% if e.status != 'waiting' %}<span class="muted">không, cần người xem</span>
+          {%- elif blockers %}<span class="warn-text">không: {{ blockers|join('; ') }}</span>
+          {%- elif AUTOSEND %}có{% else %}<span class="muted">đang tắt</span>{% endif %}</td>
+      {% if actions %}
+      <td>
+        <form method="post" action="/p/{{ p.slug|urlencode }}/f/{{ e.finding_id|urlencode }}/advisory/queue" class="qform">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="repo" value="{{ e.repo }}">
+          {% if e.reason == 'unknown' %}<label class="check"><input type="checkbox" name="checked" value="yes"> Đã xem trên GitHub: báo cáo chưa được tạo</label>{% endif %}
+          <button type="submit" name="action" value="send" class="secondary"{% if blockers or (e.status == 'waiting' and not due) %} disabled{% endif %}>Gửi lại ngay</button>
+          <button type="submit" name="action" value="remove" class="secondary">Xóa khỏi hàng đợi</button>
+        </form>
+      </td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{%- endmacro %}

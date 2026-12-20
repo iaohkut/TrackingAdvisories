@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ rel }} · {{ p.name }}{% endblock %}
+{% block crumbs %}/ <a href="/p/{{ p.slug|urlencode }}">{{ p.name }}</a> / {{ rel }}{% endblock %}
+{% block content %}
+<section class="head">
+  <h1><code>{{ rel }}</code></h1>
+  <p class="muted">{{ size|size }}</p>
+</section>
+{% if truncated %}<div class="alert">File lớn hơn 2 MB, chỉ hiển thị phần đầu.</div>{% endif %}
+{% if is_markdown %}
+<article class="md">{{ text|markdown }}</article>
+{% else %}
+<pre class="raw">{{ text }}</pre>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,138 @@
+{% extends "base.html" %}
+{% from "macros.html" import sev, life, deadline, run_button, job_table %}
+{% block title %}{{ f.id }} · {{ p.name }}{% endblock %}
+{% block crumbs %}/ <a href="/p/{{ p.slug|urlencode }}">{{ p.name }}</a> / {{ f.id }}{% endblock %}
+{% block content %}
+<section class="head">
+  <h1>{{ f.id }} — {{ f.title }}</h1>
+  <p class="chips">{{ sev(f.severity) }} {{ life(f) }}
+    {% if f.get('cve_id') %}<span class="life life-cve">{{ f.get('cve_id') }}</span>{% endif %}</p>
+  {% if f.source == 'md' %}<p class="sub">Target này không có findings.json: thông tin bên dưới được đọc từ file .md.</p>
+  {% elif f.derived %}<p class="sub">Trống trong findings.json, đang lấy từ nơi khác:
+    {% for k, src in f.derived.items() %}<code>{{ k }}</code> ← {{ src }}{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</section>
+
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+{% if saved %}<div class="notice">Đã lưu vào findings/findings.json.</div>{% endif %}
+{% if noted %}<div class="notice">Đã thêm ghi chú.</div>{% endif %}
+
+<section class="cols">
+  <div>
+    <h2>Thông tin</h2>
+    <dl class="meta">
+      <dt>status</dt><dd><code>{{ f.get('status') or '—' }}</code>{% if f.md_status and f.md_status != (f.get('status') or '')|upper %} <span class="warn-text">(file .md ghi {{ f.md_status }})</span>{% endif %}</dd>
+      <dt>status_verify_vuln</dt><dd><code>{{ f.get('status_verify_vuln') or '—' }}</code></dd>
+      <dt>Loại</dt><dd>{{ f.get('vulnerability_class') or '—' }}{% if f.get('cwe_id') %} · {{ f.get('cwe_id') }}{% endif %}</dd>
+      <dt>CVSS</dt><dd>{{ f.get('cvss_score') if f.get('cvss_score') is not none else '—' }}{% if f.get('cvss_vector') %} <code class="sub">{{ f.get('cvss_vector') }}</code>{% endif %}</dd>
+      <dt>Vị trí</dt><dd><code class="loc">{{ f.get('file') or '—' }}{% if f.get('line') %}:{{ f.get('line') }}{% endif %}</code></dd>
+      <dt>Route / function</dt><dd><code>{{ f.get('function_or_route') or '—' }}</code></dd>
+      <dt>Phiên bản bị ảnh hưởng</dt><dd>{{ f.get('affected_versions') or '—' }}</dd>
+      <dt>Phát hiện bởi</dt><dd>{{ f.get('discovered_by_tool') or '—' }}{% if f.get('discovered_at') %} · {{ f.get('discovered_at') }}{% endif %}</dd>
+    </dl>
+  </div>
+  <div>
+    <h2>Disclosure</h2>
+    <dl class="meta">
+      <dt>Advisory</dt><dd>{% if f.get('advisory_url')|http_url %}<a href="{{ f.get('advisory_url') }}" rel="noreferrer">{{ f.get('advisory_url') }}</a>{% else %}—{% endif %}</dd>
+      <dt>Fix branch</dt><dd>{% if f.get('fix_branch') %}<code>{{ f.get('fix_branch') }}</code>{% else %}—{% endif %}</dd>
+      <dt>Vendor xác nhận</dt><dd>{{ f.get('vendor_ack_date') or '—' }}</dd>
+      <dt>Bản vá phát hành</dt><dd>{{ f.get('fix_released_date') or '—' }}</dd>
+      <dt>CVE</dt><dd>{{ f.get('cve_id') or '—' }}</dd>
+      <dt>Hạn public</dt><dd>{{ deadline(f) }}</dd>
+    </dl>
+    {% if log %}
+    <h3>Disclosure log</h3>
+    <ul class="files">{% for r in log %}<li>{{ r.date }} · {{ r.channel }} · {{ r.recipient }} · {{ r.status }}</li>{% endfor %}</ul>
+    {% endif %}
+    {% if related %}
+    <h3>Report liên quan</h3>
+    <ul class="files">{% for a in related %}<li><a href="/p/{{ p.slug|urlencode }}/file?path={{ a.rel|urlencode }}">{{ a.name }}</a></li>{% endfor %}</ul>
+    {% endif %}
+  </div>
+</section>
+
+<section class="cols">
+  <div>
+    <h2>Chạy skill</h2>
+    {{ run_button(p, 'lab', csrf, f) }}
+    <h3>Advisory</h3>
+    <p><a href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/advisory">{{ 'Xem, sửa và submit bản nháp advisory' if has_draft else 'Soạn bản nháp advisory' }}</a>
+      {% for s in submissions if s.ok %}<span class="life life-{{ 'reported' if s.mode == 'real' else 'candidate' }}">{{ 'THỬ' if s.mode == 'test' else 'THẬT' }} · {{ s.destination }}</span>{% endfor %}</p>
+  </div>
+  <div>
+    <h2>Job của finding này</h2>
+    {{ job_table(jobs) }}
+  </div>
+</section>
+
+<section class="cols">
+  <div>
+    <h2>Cập nhật trạng thái</h2>
+    {% if f.source == 'md' %}
+    <p class="muted">Target này chưa có findings.json nên chưa sửa được. Tạo findings.json từ các file .md ở
+      <a href="/p/{{ p.slug|urlencode }}">trang project</a> trước.</p>
+    {% else %}
+    <form method="post" action="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/edit" class="edit">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="etag" value="{{ etag or '' }}">
+      {% for key in ['status', 'status_verify_vuln', 'severity'] %}
+      <label for="f-{{ key }}">{{ key }}</label>
+      <select id="f-{{ key }}" name="{{ key }}">
+        {% if not f.raw.get(key) %}<option value="" selected>—{% if f.get(key) %} (đang hiển thị {{ f.get(key) }}){% endif %}</option>{% endif %}
+        {% for v in CHOICES[key] %}<option value="{{ v }}"{% if f.raw.get(key) == v %} selected{% endif %}>{{ v }}</option>{% endfor %}
+      </select>
+      {% endfor %}
+      <label for="f-advisory_url">advisory_url</label>
+      <input id="f-advisory_url" name="advisory_url" type="url" value="{{ f.raw.get('advisory_url') or '' }}" placeholder="https://github.com/…/security/advisories/GHSA-…">
+      <label for="f-cve_id">cve_id</label>
+      <input id="f-cve_id" name="cve_id" value="{{ f.raw.get('cve_id') or '' }}" placeholder="CVE-2026-12345">
+      {% for key in DATE_FIELDS %}
+      <label for="f-{{ key }}">{{ key }}</label>
+      <input id="f-{{ key }}" name="{{ key }}" type="date" value="{{ f.raw.get(key) or '' }}">
+      {% endfor %}
+      <label for="f-fix_branch">fix_branch</label>
+      <input id="f-fix_branch" name="fix_branch" value="{{ f.raw.get('fix_branch') or '' }}">
+      <label for="f-affected_versions">affected_versions</label>
+      <input id="f-affected_versions" name="affected_versions" value="{{ f.raw.get('affected_versions') or '' }}" placeholder="<= 2.4.1">
+      <label for="f-note">Ghi chú</label>
+      <textarea id="f-note" name="note" rows="2" placeholder="Lý do thay đổi (không bắt buộc)"></textarea>
+      <span></span>
+      <div class="form-foot">
+        <button type="submit">Lưu vào findings.json</button>
+        <span class="sub">Đổi <code>status</code> cũng cập nhật dòng Status trong file .md. Điền vendor_ack_date sẽ tự tính hạn +90 ngày nếu hạn đang trống.</span>
+      </div>
+    </form>
+    {% endif %}
+  </div>
+  <div>
+    <h2>Ghi chú <span class="count">{{ notes|length }}</span></h2>
+    {% if f.source != 'md' %}
+    <form method="post" action="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/notes" class="note-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <textarea name="text" rows="3" required placeholder="Phản hồi của vendor, ghi chú lab…"></textarea>
+      <button type="submit">Thêm ghi chú</button>
+    </form>
+    {% endif %}
+    <ul class="timeline">
+      {% for n in notes %}<li><div class="sub">{{ n.ts }} · {{ n.actor }}</div><div class="note-text">{{ n.text }}</div></li>{% endfor %}
+    </ul>
+    {% if events %}
+    <h3>Lịch sử thay đổi</h3>
+    <ul class="timeline">
+      {% for e in events %}<li><div class="sub">{{ e.ts }} · {{ e.actor }}</div>
+        {% if e.action == 'update' %}{% for k, ch in e.detail.changed.items() %}<div><code>{{ k }}</code>: {{ ch[0] if ch[0] is not none else '—' }} → {{ ch[1] if ch[1] is not none else '—' }}</div>{% endfor %}
+        {% else %}<div>{{ e.action }}</div>{% endif %}</li>{% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</section>
+
+<section>
+  <h2>Chi tiết {% if f.md_rel %}<span class="count"><a href="/p/{{ p.slug|urlencode }}/file?path={{ f.md_rel|urlencode }}">{{ f.md_rel }}</a></span>{% endif %}</h2>
+  {% if body is not none %}
+  <article class="md">{{ body|markdown }}</article>
+  {% else %}
+  <p class="muted">Không tìm thấy file .md cho finding này (finding_file: <code>{{ f.get('finding_file') or '—' }}</code>).</p>
+  {% endif %}
+</section>
+{% endblock %}
