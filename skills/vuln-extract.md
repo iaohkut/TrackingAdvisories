@@ -8,17 +8,17 @@ Decompilation chain: Vineflower → CFR → jadx (thử theo thứ tự, lấy k
 
 ## Usage
 ```
-/vuln-extract --docker-image <image>:<tag> --out <workspace>
+/vuln-extract --docker-image <image>:<tag> [--out <workspace>]     # mặc định --out: $VULN_TARGETS/<tên>
 /vuln-extract --installer <path/to/app.zip|tar.gz> --out <workspace>
 /vuln-extract --jar <path/to/app.jar> --out <workspace>
 ```
 
 **Examples:**
 ```
-/vuln-extract --docker-image jetbrains/youtrack:2026.1    --out ~/cve-research/targets/youtrack
-/vuln-extract --docker-image jenkins/jenkins:2.504.1      --out ~/cve-research/targets/jenkins
-/vuln-extract --installer ~/downloads/confluence.tar.gz   --out ~/cve-research/targets/confluence
-/vuln-extract --jar ~/downloads/app-core.jar              --out ~/cve-research/targets/myapp
+/vuln-extract --docker-image jetbrains/youtrack:2026.1    # → $VULN_TARGETS/youtrack
+/vuln-extract --docker-image jenkins/jenkins:2.504.1      --out $VULN_TARGETS/jenkins
+/vuln-extract --installer ~/downloads/confluence.tar.gz   --out $VULN_TARGETS/confluence
+/vuln-extract --jar ~/downloads/app-core.jar              --out $VULN_TARGETS/myapp
 ```
 
 ## Steps to Execute
@@ -28,12 +28,21 @@ Decompilation chain: Vineflower → CFR → jadx (thử theo thứ tự, lấy k
 # Parse input từ arguments
 INPUT_MODE=""    # docker-image | installer | jar
 INPUT_VALUE=""   # giá trị sau --docker-image / --installer / --jar
-OUT_DIR=""       # giá trị sau --out
+OUT_DIR=""       # giá trị sau --out (không bắt buộc)
 
 # Ví dụ với --docker-image:
 INPUT_MODE="docker-image"
 INPUT_VALUE="jetbrains/youtrack:2026.1"
-OUT_DIR=~/cve-research/targets/youtrack
+OUT_DIR=""
+
+# Không có --out → $VULN_TARGETS/<tên lấy từ input>, ví dụ jetbrains/youtrack:2026.1 → youtrack,
+# confluence.tar.gz → confluence, app-core.jar → app-core
+BASE="${VULN_TARGETS:-$HOME/Desktop/cve-research/targets}"   # thư mục chứa các target, chung cho mọi skill vuln-*
+if [ -z "$OUT_DIR" ]; then
+    NAME=$(basename "$INPUT_VALUE"); NAME=${NAME%%:*}
+    for ext in .tar.gz .tgz .zip .tar .jar .war .ear; do NAME=${NAME%"$ext"}; done
+    OUT_DIR="$BASE/$NAME"
+fi
 
 mkdir -p $OUT_DIR/{findings,report,catalog}
 PROJECT=$(basename $OUT_DIR)

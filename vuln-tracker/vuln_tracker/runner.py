@@ -100,7 +100,8 @@ def system_context(p: Project, isolated: bool = False) -> str:
         "Bạn đang chạy không có người giám sát, được khởi động từ Vuln Tracker"
         + (" trong một container cô lập: chỉ có thư mục target, không có Docker, gh hay thông tin đăng nhập nào"
            if isolated else "") + ".\n"
-        f"Target \"{p.name}\" nằm tại {p.path} — dùng đường dẫn này thay cho ~/cve-research/targets/{p.path.name}.\n"
+        f"Target \"{p.name}\" nằm tại {p.path}. Biến VULN_TARGETS đã trỏ tới {p.path.resolve().parent}, "
+        f"nên skill tìm thấy target theo tên \"{p.path.name}\"; nếu cần thì dùng thẳng đường dẫn trên.\n"
         "Tuyệt đối không submit advisory, không gửi email, không tạo PR, không push, không gọi GitHub API: "
         "những việc đó chỉ con người làm qua Vuln Tracker sau khi duyệt. Nếu skill yêu cầu một bước như vậy, "
         "dừng ở bước trước đó và ghi rõ trong kết quả.\n"
@@ -232,7 +233,7 @@ class Runner:
             cmd += ["--max-budget-usd", str(self.config.max_budget_usd)]
         return cmd
 
-    def environment(self) -> dict:
+    def environment(self, project: Project | None = None) -> dict:
         drop = {"GITHUB_TOKEN", "GH_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
                 "SSH_AUTH_SOCK", "VULN_TRACKER_TOKEN"}
         env = {k: v for k, v in os.environ.items() if k not in drop}
@@ -247,6 +248,8 @@ class Runner:
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_SSH_COMMAND": "false",
         })
+        if project is not None:
+            env["VULN_TARGETS"] = str(project.path.resolve().parent)   # the skills find the target by name
         env.update(self.config.extra_env)
         return env
 
@@ -276,7 +279,7 @@ class Runner:
             if isolated:
                 cmd, env = self._container_command(job_id, kind, job["prompt"], project)
             else:
-                cmd, env = self.command(kind, job["prompt"], project), self.environment()
+                cmd, env = self.command(kind, job["prompt"], project), self.environment(project)
         except (container.ContainerError, OSError) as e:
             self.store.update_job(job_id, status="failed", finished_at=_now(), error=str(e))
             return

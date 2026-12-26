@@ -24,7 +24,7 @@ Perform automated + manual static analysis on a target codebase to find vulnerab
 ### Step 0 — Resolve Input (GitHub URL hoặc Local Path)
 ```bash
 INPUT="<input từ người dùng>"
-BASE=~/Desktop/cve-research/targets
+BASE="${VULN_TARGETS:-$HOME/Desktop/cve-research/targets}"   # thư mục chứa các target, chung cho mọi skill vuln-*
 
 if echo "$INPUT" | grep -qE "^https://github\.com/.+/.+"; then
     # GitHub URL — clone nếu chưa có
@@ -38,8 +38,12 @@ if echo "$INPUT" | grep -qE "^https://github\.com/.+/.+"; then
         echo "Already cloned at: $TARGET_PATH"
     fi
 else
-    # Local path đã có sẵn
-    TARGET_PATH=$(realpath $INPUT)
+    # Local: tên target (tìm trong $BASE), đường dẫn, hoặc "."
+    case "$INPUT" in
+        .|./|/*|./*|../*|"~"*) TARGET_PATH=$(realpath -m "${INPUT/#\~/$HOME}") ;;
+        *) TARGET_PATH="$BASE/$INPUT" ;;
+    esac
+    [ -d "$TARGET_PATH" ] || { echo "❌ Không thấy $TARGET_PATH — đưa GitHub URL, đường dẫn, hoặc tên target trong $BASE (đổi bằng VULN_TARGETS)"; exit 1; }
     PROJECT=$(basename $TARGET_PATH)
     mkdir -p $TARGET_PATH/{findings,report}
     echo "Using local source: $TARGET_PATH"

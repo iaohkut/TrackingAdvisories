@@ -10,7 +10,7 @@ Set up a local Docker-based test environment for a target application, then dyna
 
 **Examples:**
 ```
-# Project name (source đã có ở local)
+# Project name (source đã có ở local, trong $VULN_TARGETS) hoặc đường dẫn
 /vuln-lab firefly-iii VULN-002
 /vuln-lab myapp VULN-001
 
@@ -24,7 +24,7 @@ Set up a local Docker-based test environment for a target application, then dyna
 ### Step 0 — Resolve Project (GitHub URL hoặc Project Name)
 ```bash
 INPUT="<input từ người dùng>"
-BASE=~/Desktop/cve-research/targets
+BASE="${VULN_TARGETS:-$HOME/Desktop/cve-research/targets}"   # thư mục chứa các target, chung cho mọi skill vuln-*
 
 if echo "$INPUT" | grep -qE "^https://github\.com/.+/.+"; then
     # GitHub URL — clone nếu chưa có
@@ -38,11 +38,14 @@ if echo "$INPUT" | grep -qE "^https://github\.com/.+/.+"; then
         echo "Already cloned at: $TARGET_PATH"
     fi
 else
-    # Project name — tìm trong targets/
-    PROJECT=$INPUT
-    TARGET_PATH=$BASE/$PROJECT
+    # Tên target (tìm trong $BASE), đường dẫn, hoặc "."
+    case "$INPUT" in
+        .|./|/*|./*|../*|"~"*) TARGET_PATH=$(realpath -m "${INPUT/#\~/$HOME}") ;;
+        *) TARGET_PATH="$BASE/$INPUT" ;;
+    esac
+    PROJECT=$(basename "$TARGET_PATH")
     if [ ! -d "$TARGET_PATH" ]; then
-        echo "ERROR: Project not found at $TARGET_PATH — provide GitHub URL to auto-clone"
+        echo "ERROR: Project not found at $TARGET_PATH — provide GitHub URL to auto-clone (thư mục target: $BASE, đổi bằng VULN_TARGETS)"
         exit 1
     fi
 fi
@@ -52,7 +55,7 @@ echo "Target  : $TARGET_PATH"
 ```
 
 ### Step 1 — Read the Finding
-Read `targets/<project>/findings/<VULN-ID>-*.md` to understand:
+Read `$TARGET_PATH/findings/<VULN-ID>-*.md` to understand:
 - Vulnerability class and location
 - Data flow: source → sink
 - What needs to happen to trigger it

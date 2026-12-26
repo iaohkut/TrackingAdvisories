@@ -233,16 +233,24 @@ def is_target(directory: Path) -> bool:
 def discover(roots: list[Path]) -> list[Path]:
     """Each root is either a target itself or a folder of targets (one level deep)."""
     found: list[Path] = []
+    seen: set[Path] = set()            # two roots may lead to the same folder (symlinks)
+
+    def add(path: Path) -> None:
+        real = path.resolve()
+        if real not in seen:
+            seen.add(real)
+            found.append(path)
+
     for root in roots:
         root = root.expanduser()
         if not root.is_dir():
             continue
         if is_target(root):
-            found.append(root)
+            add(root)
             continue
         for child in sorted(root.iterdir(), key=lambda p: p.name.lower()):
             if child.is_dir() and not child.name.startswith(".") and is_target(child):
-                found.append(child)
+                add(child)
     return found
 
 

@@ -13,8 +13,8 @@ Từ web có thể chạy các skill an toàn (runner) và soạn, duyệt, subm
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m vuln_tracker                      # mặc định: ~/cve-research/targets và ~/Desktop/cve-research/targets (nếu có)
-.venv/bin/python -m vuln_tracker --root ~/cve-research/targets --root ~/other/target
+.venv/bin/python -m vuln_tracker                      # mặc định: $VULN_TARGETS (thư mục target chung với các skill vuln-*)
+.venv/bin/python -m vuln_tracker --root ~/Desktop/cve-research/targets --root ~/other/target
 ```
 
 Mở http://127.0.0.1:8800.
@@ -23,7 +23,7 @@ Tùy chọn:
 
 | Tùy chọn | Mặc định | Ý nghĩa |
 |---|---|---|
-| `--root DIR` (lặp lại được) | `$VULN_TRACKER_ROOTS` (ngăn cách bằng `:`), nếu không có thì các thư mục có thật trong `~/cve-research/targets`, `~/Desktop/cve-research/targets` | Một thư mục chứa nhiều target, hoặc chính một target |
+| `--root DIR` (lặp lại được) | `$VULN_TRACKER_ROOTS` (ngăn cách bằng `:`); nếu không có thì `$VULN_TARGETS`; nếu không có nữa thì các thư mục có thật trong `~/Desktop/cve-research/targets`, `~/cve-research/targets` | Một thư mục chứa nhiều target, hoặc chính một target. Hai đường dẫn cùng trỏ một chỗ (symlink) chỉ hiện target một lần |
 | `--host` | `127.0.0.1` | Server từ chối địa chỉ không phải loopback, trừ khi có `--allow-remote` |
 | `--port` | `8800` | |
 | `--data-dir` | `$VULN_TRACKER_DATA` hoặc `~/.local/share/vuln-tracker` | Token, ghi chú, lịch sử (thư mục `700`, file DB `600`) |
@@ -101,7 +101,7 @@ Mỗi job chạy trong một container riêng `vt-job-<id>`, bị xóa khi job x
 
 - `--strict-mcp-config`: không có MCP server/connector nào (Gmail, Drive…).
 - `--permission-mode dontAsk` + danh sách công cụ cố định; luật chặn `gh`, `msmtp`, `sendmail`, `git push`.
-- System prompt nhắc rằng target nằm ở đâu (thay cho `~/cve-research/targets/<tên>`) và cấm mọi thao tác gửi ra ngoài.
+- Job được đặt sẵn `VULN_TARGETS` là thư mục chứa target (trong container, target được mount đúng đường dẫn gốc), nên skill tìm thấy target theo tên như khi chạy trên máy. System prompt nhắc lại target nằm ở đâu và cấm mọi thao tác gửi ra ngoài.
 - Khi chạy trên máy (`/vuln-lab` với `--lab-on-host`, hoặc `--job-isolation host`): môi trường bị gỡ `GITHUB_TOKEN`/`GH_TOKEN`, `gh` trỏ vào thư mục cấu hình rỗng, không có D-Bus session bus (nên không đọc được keyring), git không có credential helper, `GIT_SSH_COMMAND=false`. Các lớp này chặn việc **vô tình** dùng token, không phải ranh giới bảo mật trước một tiến trình cố ý vượt rào, vì job chạy bằng chính user của bạn.
 
 Tùy chọn khác: `--model`, `--max-budget-usd` (trần chi phí mỗi job), `--job-timeout` (giây), `--job-image`, `--claude-bin`, `--docker-bin`. Log của job nằm trong `<data-dir>/jobs/`.

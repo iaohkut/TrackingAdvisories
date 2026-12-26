@@ -18,7 +18,7 @@ with open(log, "a") as fh:
     fh.write(json.dumps({"argv": args, "cwd": os.getcwd(),
                          "env": {k: os.environ.get(k) for k in ("GITHUB_TOKEN", "GH_TOKEN", "GH_CONFIG_DIR",
                                  "GIT_SSH_COMMAND", "GIT_CONFIG_GLOBAL", "GIT_TERMINAL_PROMPT", "VULN_TRACKER_TOKEN",
-                                 "DBUS_SESSION_BUS_ADDRESS", "HOME", "CLAUDE_CODE_OAUTH_TOKEN",
+                                 "DBUS_SESSION_BUS_ADDRESS", "HOME", "VULN_TARGETS", "CLAUDE_CODE_OAUTH_TOKEN",
                                  "ANTHROPIC_API_KEY", "SSH_AUTH_SOCK")}}) + "\n")
 mode = os.environ.get("FAKE_CLAUDE_MODE", "ok")
 def emit(obj):

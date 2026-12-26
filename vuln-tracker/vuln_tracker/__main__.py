@@ -11,7 +11,18 @@ import os
 import sys
 from pathlib import Path
 
-DEFAULT_ROOTS = ["~/cve-research/targets", "~/Desktop/cve-research/targets"]
+DEFAULT_ROOTS = ["~/Desktop/cve-research/targets", "~/cve-research/targets"]
+
+
+def resolve_roots(cli_roots: list[str] | None, environ=os.environ) -> list[Path]:
+    """--root, else $VULN_TRACKER_ROOTS, else $VULN_TARGETS (the folder the vuln-* skills use),
+    else whichever DEFAULT_ROOTS exist."""
+    for source in (cli_roots, [r for r in environ.get("VULN_TRACKER_ROOTS", "").split(os.pathsep) if r],
+                   [environ["VULN_TARGETS"]] if environ.get("VULN_TARGETS") else []):
+        if source:
+            return [Path(r).expanduser() for r in source]
+    found = [Path(r).expanduser() for r in DEFAULT_ROOTS if Path(r).expanduser().is_dir()]
+    return found or [Path(DEFAULT_ROOTS[0]).expanduser()]
 
 
 def _is_loopback(host: str) -> bool:
@@ -73,11 +84,10 @@ def serve_main(argv: list[str]) -> None:
     from .app import create_app
     from .store import Store
 
-    env_roots = [r for r in os.environ.get("VULN_TRACKER_ROOTS", "").split(os.pathsep) if r]
     parser = argparse.ArgumentParser(prog="vuln_tracker", description="Dashboard, API and MCP for vuln-* research targets")
     parser.add_argument("--root", action="append", dest="roots",
                         help=f"folder of targets, or one target (repeatable). "
-                             f"Default: $VULN_TRACKER_ROOTS, else whichever of {DEFAULT_ROOTS} exist")
+                             f"Default: $VULN_TRACKER_ROOTS, else $VULN_TARGETS, else whichever of {DEFAULT_ROOTS} exist")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8800)
     parser.add_argument("--data-dir", help="tokens, notes, history. Default: $VULN_TRACKER_DATA or ~/.local/share/vuln-tracker")
@@ -118,11 +128,7 @@ def serve_main(argv: list[str]) -> None:
         sys.exit(f"Từ chối nghe trên {args.host}: giao diện web chưa có đăng nhập và chứa chi tiết lỗ hổng "
                  f"chưa công bố. Dùng --allow-remote nếu bạn chắc chắn (vd. chỉ trong VPN).")
 
-    if args.roots or env_roots:
-        roots = [Path(r).expanduser() for r in (args.roots or env_roots)]
-    else:
-        roots = [Path(r).expanduser() for r in DEFAULT_ROOTS if Path(r).expanduser().is_dir()] \
-            or [Path(DEFAULT_ROOTS[0]).expanduser()]
+    roots = resolve_roots(args.roots)
     for r in roots:
         print(f"root: {r}{'' if r.is_dir() else '  (không tồn tại)'}")
     store = Store(_data_dir(args.data_dir))

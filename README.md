@@ -121,12 +121,13 @@ nano ~/.config/vuln-tracker/claude-token      # dán token, lưu lại
 chmod 600 ~/.config/vuln-tracker/claude-token
 ```
 
-**Thư mục target.** Các skill dùng hai đường dẫn: `/vuln-pr`, `/vuln-report`, `/vuln-status` đọc `~/cve-research/targets`, còn `/vuln-scan`, `/vuln-lab`, `/vuln-email` đọc `~/Desktop/cve-research/targets`. Hãy tạo một thư mục thật và một symlink để cả hai cùng trỏ một chỗ:
+**Thư mục target.** Mọi skill `/vuln-*` và tracker dùng chung một thư mục chứa target: `$VULN_TARGETS`, mặc định `~/Desktop/cve-research/targets`. Skill nhận tên target (tìm trong thư mục này), đường dẫn, hoặc `.`; `/vuln-full` và `/vuln-scan` clone URL GitHub vào đây.
 
 ```bash
-mkdir -p ~/cve-research/targets ~/Desktop
-ln -s ~/cve-research ~/Desktop/cve-research
+mkdir -p ~/Desktop/cve-research/targets
 ```
+
+Muốn để ở chỗ khác (ví dụ máy không có thư mục Desktop) thì đặt `VULN_TARGETS` ở bước 4.
 
 **Skill.** Chép, đừng symlink. Tracker chỉ mount thư mục `~/.claude/commands` vào container, nên symlink trỏ ra ngoài thư mục đó sẽ hỏng khi job chạy:
 
@@ -145,6 +146,7 @@ Skill và tracker không ghi email hay tài khoản vào mã nguồn; chúng đ�
 cat >> ~/.bashrc <<'EOF'
 
 # vuln-* skills & vuln-tracker
+# export VULN_TARGETS="$HOME/cve-research/targets"             # tùy chọn: thư mục chứa target (mặc định ~/Desktop/cve-research/targets)
 export VULN_GH_ACCOUNT="tai-khoan-github"                       # tài khoản submit advisory / báo cáo PVR
 export VULN_SENDER_EMAIL="ban@example.com"                     # /vuln-email: email gửi, trùng tài khoản trong ~/.msmtprc
 export VULN_SENDER_NAME="Tên của bạn"                          # /vuln-email: tên ký cuối email
@@ -156,6 +158,7 @@ source ~/.bashrc
 
 | Biến | Bắt buộc khi | Ghi chú |
 |---|---|---|
+| `VULN_TARGETS` | Không | Thư mục chứa target, dùng chung cho mọi skill và tracker. Mặc định `~/Desktop/cve-research/targets` |
 | `VULN_GH_ACCOUNT` | Gửi advisory/PVR (skill hoặc tracker) | Phải là login GitHub thật của token dùng để gửi; skill và tracker kiểm tra lại trước khi gửi |
 | `VULN_SENDER_EMAIL`, `VULN_SENDER_NAME` | `/vuln-email` | |
 | `VULN_COAUTHOR` | Không | Bỏ trống thì commit fix không có dòng co-author. Email noreply của GitHub có dạng `<id>+<login>@users.noreply.github.com` |
@@ -244,13 +247,12 @@ Chạy:
 
 ```bash
 cd "$REPO/vuln-tracker"
-.venv/bin/python -m vuln_tracker --root ~/cve-research/targets \
-    --claude-token-file ~/.config/vuln-tracker/claude-token
+.venv/bin/python -m vuln_tracker --claude-token-file ~/.config/vuln-tracker/claude-token
 ```
 
 Mở http://127.0.0.1:8800.
 
-- Luôn chỉ rõ `--root`. Không có nó, tracker đọc cả `~/cve-research/targets` lẫn `~/Desktop/cve-research/targets`; với symlink ở bước 3, mỗi target sẽ hiện hai lần.
+- Tracker đọc target trong `$VULN_TARGETS`, cùng thư mục với các skill. Muốn xem thư mục khác thì dùng `--root DIR` (lặp lại được).
 - Submit advisory từ web mặc định tắt. Bật cho từng repo bằng `--submit-repo owner/repo` (lặp lại được). Tracker submit bằng tài khoản `VULN_GH_ACCOUNT`, hoặc `--submit-account LOGIN`; có `--submit-repo` mà thiếu cả hai thì tracker báo lỗi và không khởi động.
 - Các tùy chọn khác như `--max-budget-usd`, `--job-isolation` hay `--no-queue-autosend`: xem [vuln-tracker/README.md](vuln-tracker/README.md).
 
@@ -277,11 +279,11 @@ Không có trong repo; chép tay nếu cần:
 
 | Dữ liệu | Ở đâu |
 |---|---|
-| Các target (mã nguồn, `findings/`, `report/`, hàng đợi `report/pvr-queue/`) | `~/cve-research/targets/` |
+| Các target (mã nguồn, `findings/`, `report/`, hàng đợi `report/pvr-queue/`) | `$VULN_TARGETS` (mặc định `~/Desktop/cve-research/targets/`) |
 | Token API/MCP, ghi chú, lịch sử thay đổi, job, lần submit của tracker | `~/.local/share/vuln-tracker/` (giữ quyền `700`) |
 
 ```bash
-rsync -a may-cu:cve-research/targets/ ~/cve-research/targets/
+rsync -a may-cu:Desktop/cve-research/targets/ ~/Desktop/cve-research/targets/
 rsync -a may-cu:.local/share/vuln-tracker/ ~/.local/share/vuln-tracker/ && chmod 700 ~/.local/share/vuln-tracker
 ```
 
@@ -445,12 +447,13 @@ nano ~/.config/vuln-tracker/claude-token      # paste the token, save
 chmod 600 ~/.config/vuln-tracker/claude-token
 ```
 
-**Target folder.** The skills use two paths: `/vuln-pr`, `/vuln-report` and `/vuln-status` read `~/cve-research/targets`, while `/vuln-scan`, `/vuln-lab` and `/vuln-email` read `~/Desktop/cve-research/targets`. Create one real folder and a symlink so both point to the same place:
+**Target folder.** All `/vuln-*` skills and the tracker share one folder of targets: `$VULN_TARGETS`, by default `~/Desktop/cve-research/targets`. The skills accept a target name (looked up there), a path, or `.`; `/vuln-full` and `/vuln-scan` clone GitHub URLs into it.
 
 ```bash
-mkdir -p ~/cve-research/targets ~/Desktop
-ln -s ~/cve-research ~/Desktop/cve-research
+mkdir -p ~/Desktop/cve-research/targets
 ```
+
+To keep targets elsewhere (for example on a machine without a Desktop folder), set `VULN_TARGETS` in step 4.
 
 **Skills.** Copy them; do not symlink. The tracker mounts only `~/.claude/commands` into its containers, so a symlink pointing outside that folder breaks inside a job:
 
@@ -469,6 +472,7 @@ The skills and the tracker keep no email address or account name in the source; 
 cat >> ~/.bashrc <<'EOF'
 
 # vuln-* skills & vuln-tracker
+# export VULN_TARGETS="$HOME/cve-research/targets"             # optional: folder of targets (default ~/Desktop/cve-research/targets)
 export VULN_GH_ACCOUNT="your-github-login"                      # account that submits advisories / PVR reports
 export VULN_SENDER_EMAIL="you@example.com"                     # /vuln-email: sender, same account as in ~/.msmtprc
 export VULN_SENDER_NAME="Your Name"                            # /vuln-email: signature
@@ -480,6 +484,7 @@ source ~/.bashrc
 
 | Variable | Required for | Notes |
 |---|---|---|
+| `VULN_TARGETS` | No | Folder of targets shared by every skill and the tracker. Default `~/Desktop/cve-research/targets` |
 | `VULN_GH_ACCOUNT` | Submitting advisories/PVR reports (skills or tracker) | Must be the GitHub login that owns the token used to submit; the skills and the tracker check this before sending |
 | `VULN_SENDER_EMAIL`, `VULN_SENDER_NAME` | `/vuln-email` | |
 | `VULN_COAUTHOR` | No | When empty, fix commits have no co-author line. GitHub noreply addresses look like `<id>+<login>@users.noreply.github.com` |
@@ -568,13 +573,12 @@ Run:
 
 ```bash
 cd "$REPO/vuln-tracker"
-.venv/bin/python -m vuln_tracker --root ~/cve-research/targets \
-    --claude-token-file ~/.config/vuln-tracker/claude-token
+.venv/bin/python -m vuln_tracker --claude-token-file ~/.config/vuln-tracker/claude-token
 ```
 
 Open http://127.0.0.1:8800.
 
-- Always pass `--root`. Without it the tracker reads both `~/cve-research/targets` and `~/Desktop/cve-research/targets`; with the symlink from step 3 every target would show up twice.
+- The tracker reads targets from `$VULN_TARGETS`, the same folder as the skills. Use `--root DIR` (repeatable) to look elsewhere.
 - Submitting advisories from the web is off by default. Enable it per repository with `--submit-repo owner/repo` (repeatable). The tracker submits as `VULN_GH_ACCOUNT`, or `--submit-account LOGIN`; given `--submit-repo` with neither, it exits with an error instead of starting.
 - For other options such as `--max-budget-usd`, `--job-isolation` and `--no-queue-autosend`, see [vuln-tracker/README.md](vuln-tracker/README.md).
 
@@ -601,11 +605,11 @@ This data is not in the repository; copy it yourself if you need it:
 
 | Data | Location |
 |---|---|
-| Targets (source, `findings/`, `report/`, the `report/pvr-queue/` queue) | `~/cve-research/targets/` |
+| Targets (source, `findings/`, `report/`, the `report/pvr-queue/` queue) | `$VULN_TARGETS` (default `~/Desktop/cve-research/targets/`) |
 | Tracker API/MCP tokens, notes, change history, jobs, submissions | `~/.local/share/vuln-tracker/` (keep it mode `700`) |
 
 ```bash
-rsync -a old-machine:cve-research/targets/ ~/cve-research/targets/
+rsync -a old-machine:Desktop/cve-research/targets/ ~/Desktop/cve-research/targets/
 rsync -a old-machine:.local/share/vuln-tracker/ ~/.local/share/vuln-tracker/ && chmod 700 ~/.local/share/vuln-tracker
 ```
 

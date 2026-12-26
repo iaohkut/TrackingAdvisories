@@ -22,9 +22,14 @@ Default `base-branch` is `main`. Pass `develop` or another branch if the project
 
 ### Step 0 — Set Variables
 ```bash
-PROJECT=<project-name>           # từ argument đầu tiên
+PROJECT=<project-name>           # từ argument đầu tiên: tên target trong $VULN_TARGETS, hoặc đường dẫn
 VULN_ID=<VULN-ID>               # từ argument thứ hai
-TARGET_PATH=~/cve-research/targets/$PROJECT
+BASE="${VULN_TARGETS:-$HOME/Desktop/cve-research/targets}"   # thư mục chứa các target, chung cho mọi skill vuln-*
+case "$PROJECT" in
+    .|./|/*|./*|../*|"~"*) TARGET_PATH=$(realpath -m "${PROJECT/#\~/$HOME}"); PROJECT=$(basename "$TARGET_PATH") ;;
+    *) TARGET_PATH="$BASE/$PROJECT" ;;
+esac
+[ -d "$TARGET_PATH/findings" ] || { echo "❌ Không thấy target $TARGET_PATH (thiếu findings/) — thư mục target hiện là $BASE (đổi bằng biến VULN_TARGETS)"; exit 1; }
 
 echo "Project : $PROJECT"
 echo "Finding : $VULN_ID"

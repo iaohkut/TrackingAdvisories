@@ -22,8 +22,13 @@ Tổng hợp findings đã CONFIRMED thành file `CVE-draft.md` chuẩn để g�
 
 ### Step 0 — Set Variables
 ```bash
-PROJECT=<project-name>
-TARGET=~/cve-research/targets/$PROJECT
+PROJECT=<project-name>           # tên target trong $VULN_TARGETS, hoặc đường dẫn
+BASE="${VULN_TARGETS:-$HOME/Desktop/cve-research/targets}"   # thư mục chứa các target, chung cho mọi skill vuln-*
+case "$PROJECT" in
+    .|./|/*|./*|../*|"~"*) TARGET=$(realpath -m "${PROJECT/#\~/$HOME}"); PROJECT=$(basename "$TARGET") ;;
+    *) TARGET="$BASE/$PROJECT" ;;
+esac
+[ -d "$TARGET/findings" ] || { echo "❌ Không thấy target $TARGET (thiếu findings/) — thư mục target hiện là $BASE (đổi bằng biến VULN_TARGETS)"; exit 1; }
 FINDINGS_JSON=$TARGET/findings/findings.json
 REPORT_DIR=$TARGET/report
 

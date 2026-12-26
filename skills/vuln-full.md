@@ -16,10 +16,13 @@ Skill nhận **một trong hai dạng input**:
 /vuln-full <github-url> <version> <language> [project-name]
 ```
 
-**Dạng B — Local path** (source đã clone sẵn về máy):
+**Dạng B — Local** (source đã có sẵn trên máy): tên target trong `$VULN_TARGETS`, hoặc đường dẫn
 ```
-/vuln-full <local-path> <version> <language> [project-name]
+/vuln-full <target-name | local-path> <version> <language> [project-name]
 ```
+
+Thư mục chứa target là `$VULN_TARGETS` (mặc định `~/Desktop/cve-research/targets`), dùng chung cho mọi skill
+`vuln-*`. Dạng A clone vào đó, không phụ thuộc thư mục đang đứng khi mở `claude`.
 
 **Examples:**
 ```
@@ -28,8 +31,9 @@ Skill nhận **một trong hai dạng input**:
 /vuln-full https://github.com/firefly-iii/firefly-iii.git v6.6.2 php firefly-iii
 
 # Dạng B — source đã có sẵn ở local
-/vuln-full ~/cve-research/targets/firefly-iii v6.6.2 php firefly-iii
-/vuln-full . v6.6.2 php firefly-iii   ← chạy từ trong thư mục target
+/vuln-full firefly-iii v6.6.2 php                    ← tên target trong $VULN_TARGETS
+/vuln-full ~/src/firefly-iii v6.6.2 php firefly-iii  ← đường dẫn bất kỳ
+/vuln-full . v6.6.2 php firefly-iii                  ← chạy từ trong thư mục target
 ```
 
 Nếu `project-name` bị bỏ qua:
@@ -52,14 +56,14 @@ Nếu `project-name` bị bỏ qua:
 
 ```bash
 INPUT="<input từ người dùng>"
-BASE=$(pwd)   # thư mục hiện tại — nơi người dùng chạy lệnh "claude"
+BASE="${VULN_TARGETS:-$HOME/Desktop/cve-research/targets}"   # thư mục chứa các target, chung cho mọi skill vuln-*
 
 # Kiểm tra dạng input
 if echo "$INPUT" | grep -qE "^https://github\.com/.+/.+"; then
     # Dạng A — GitHub URL (có hoặc không có đuôi .git)
-    # Clone thẳng vào thư mục hiện tại → $BASE/<project-name>/
+    # Clone vào thư mục target chung → $BASE/<project-name>/ (không phụ thuộc thư mục đang đứng)
     PROJECT=$(echo $INPUT | sed 's|.*/||; s|\.git$||')   # lấy phần cuối URL, bỏ .git nếu có
-    TARGET=$BASE/$PROJECT                    # ví dụ: ~/cve-research/targets/firefly-iii
+    TARGET=$BASE/$PROJECT                    # ví dụ: ~/Desktop/cve-research/targets/firefly-iii
 
     if [ ! -d "$TARGET/.git" ]; then
         git clone $INPUT $TARGET             # clone repo vào $TARGET
@@ -70,8 +74,12 @@ if echo "$INPUT" | grep -qE "^https://github\.com/.+/.+"; then
 
     SOURCE=$TARGET                           # source chính là $TARGET (không có subfolder source/)
 else
-    # Dạng B — local path (đã có sẵn)
-    SOURCE=$(realpath $INPUT)                # convert sang absolute path
+    # Dạng B — tên target (tìm trong $BASE), đường dẫn, hoặc "."
+    case "$INPUT" in
+        .|./|/*|./*|../*|"~"*) SOURCE=$(realpath -m "${INPUT/#\~/$HOME}") ;;
+        *) SOURCE="$BASE/$INPUT" ;;
+    esac
+    [ -d "$SOURCE" ] || { echo "❌ Không thấy $SOURCE — đưa GitHub URL, đường dẫn, hoặc tên target trong $BASE (đổi bằng VULN_TARGETS)"; exit 1; }
     PROJECT=$(basename $SOURCE)
     TARGET=$SOURCE                           # workspace = chính thư mục source
 

@@ -95,6 +95,7 @@ def test_job_runs_sandboxed(root, store, bins):
         env = call["env"]
         assert env["GITHUB_TOKEN"] is None and env["GH_TOKEN"] is None and env["VULN_TRACKER_TOKEN"] is None
         assert env["GH_CONFIG_DIR"] == str(store.data_dir / "sandbox" / "gh")
+        assert env["VULN_TARGETS"] == str(root.resolve())      # skills find "demo-ledger" by name
         assert env["GIT_SSH_COMMAND"] == "false" and env["GIT_TERMINAL_PROMPT"] == "0"
         assert env["DBUS_SESSION_BUS_ADDRESS"] == f"unix:path={store.data_dir / 'sandbox' / 'no-dbus'}"
 

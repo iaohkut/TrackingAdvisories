@@ -1,4 +1,5 @@
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -244,3 +245,27 @@ def test_empty_root_shows_hint(tmp_path, store):
     c = TestClient(create_app([tmp_path / "missing"], store), base_url="http://127.0.0.1")
     html = c.get("/").text
     assert "Chưa tìm thấy target nào" in html and "không tồn tại" in html
+
+
+# ── one target folder for tracker and skills ──────────────────────────────
+
+def test_symlinked_roots_do_not_list_a_target_twice(tmp_path):
+    real = demo_data.build(tmp_path / "cve-research" / "targets", TODAY)
+    (tmp_path / "Desktop").mkdir()
+    (tmp_path / "Desktop" / "cve-research").symlink_to(tmp_path / "cve-research")
+    once = [p.slug for p in scanner.load_all([real])]
+    both = [p.slug for p in scanner.load_all([tmp_path / "Desktop" / "cve-research" / "targets", real])]
+    assert both == once and not any(s.endswith("-2") for s in both)
+
+
+def test_roots_come_from_cli_then_tracker_roots_then_vuln_targets(tmp_path, monkeypatch):
+    from vuln_tracker.__main__ import DEFAULT_ROOTS, resolve_roots
+    monkeypatch.setenv("HOME", str(tmp_path))
+    env = {"VULN_TRACKER_ROOTS": "/a:/b", "VULN_TARGETS": "/t"}
+    assert resolve_roots(["/cli"], env) == [Path("/cli")]
+    assert resolve_roots(None, env) == [Path("/a"), Path("/b")]
+    assert resolve_roots(None, {"VULN_TARGETS": "/t"}) == [Path("/t")]
+    # nothing set: the default folders that exist, the skills' default first
+    assert resolve_roots(None, {}) == [Path(DEFAULT_ROOTS[0]).expanduser()]
+    (tmp_path / "cve-research" / "targets").mkdir(parents=True)
+    assert resolve_roots(None, {}) == [tmp_path / "cve-research" / "targets"]

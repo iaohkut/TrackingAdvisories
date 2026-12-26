@@ -122,8 +122,11 @@ def test_status_job_runs_in_a_locked_down_container(root, store, env):
     ]
     assert not any("docker.sock" in a or "/run/user" in a or ".ssh" in a for a in argv)
     # the credential travels in the docker client's environment, never in argv
+    # VULN_TARGETS: the folder holding the target, which is mounted at its own path, so the skills
+    # find the target by name exactly as on the host
     assert opt_values(opts, "-e") == ["HOME=/home/runner", "CLAUDE_CODE_TMPDIR=/claude-tmp",
-                                      "DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_OAUTH_TOKEN"]
+                                      "DISABLE_AUTOUPDATER=1", f"VULN_TARGETS={root.resolve()}",
+                                      "CLAUDE_CODE_OAUTH_TOKEN"]
     assert f"/claude-tmp:rw,exec,size=512m,uid={os.getuid()},gid={os.getgid()},mode=0700" in opt_values(opts, "--tmpfs")
     assert "at-123" not in json.dumps(argv)
     client_env = run["client_env"]

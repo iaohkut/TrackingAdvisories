@@ -21,8 +21,13 @@ Dùng khi bắt đầu một session mới hoặc cần biết bước tiếp th
 
 ### Step 0 — Set Variables
 ```bash
-PROJECT=<project-name>
-TARGET=~/cve-research/targets/$PROJECT
+PROJECT=<project-name>           # tên target trong $VULN_TARGETS, hoặc đường dẫn
+BASE="${VULN_TARGETS:-$HOME/Desktop/cve-research/targets}"   # thư mục chứa các target, chung cho mọi skill vuln-*
+case "$PROJECT" in
+    .|./|/*|./*|../*|"~"*) TARGET=$(realpath -m "${PROJECT/#\~/$HOME}"); PROJECT=$(basename "$TARGET") ;;
+    *) TARGET="$BASE/$PROJECT" ;;
+esac
+[ -d "$TARGET" ] || { echo "❌ Không thấy thư mục $TARGET — thư mục target hiện là $BASE (đổi bằng biến VULN_TARGETS)"; exit 1; }
 
 echo "Project : $PROJECT"
 echo "Target  : $TARGET"

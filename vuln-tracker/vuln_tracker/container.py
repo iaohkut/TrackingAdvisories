@@ -115,6 +115,7 @@ def run_args(*, docker_bin: str, image: str, job_id: int, target: Path, writable
             # that path root-owned for the bind mount and Claude refuses to use it.
             "--tmpfs", f"{CLAUDE_TMP}:rw,exec,size=512m,uid={uid},gid={gid},mode=0700",
             "-e", f"HOME={CONTAINER_HOME}", "-e", f"CLAUDE_CODE_TMPDIR={CLAUDE_TMP}", "-e", "DISABLE_AUTOUPDATER=1",
+            "-e", f"VULN_TARGETS={target.parent}",   # the target is mounted at its own path; skills find it by name
             "-e", auth_var]                       # value comes from the docker client's env, not argv
     args += _mount(claude_binary, "/usr/local/bin/claude", readonly=True)
     if commands_dir and commands_dir.is_dir():

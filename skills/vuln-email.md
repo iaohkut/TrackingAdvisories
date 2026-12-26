@@ -25,7 +25,7 @@ lưu ra `report/`, và gửi qua msmtp.
 # Gửi test tới email của bạn trước khi gửi vendor
 /vuln-email bagisto --test you@example.com
 
-/vuln-email ~/cve-research/targets/firefly-iii
+/vuln-email ~/Desktop/cve-research/targets/firefly-iii
 /vuln-email .    ← chạy từ trong thư mục target
 ```
 
@@ -37,7 +37,7 @@ lưu ra `report/`, và gửi qua msmtp.
 ```bash
 INPUT="<project argument>"
 TEST_EMAIL=""   # set nếu có --test <email>
-BASE=~/Desktop/cve-research/targets
+BASE="${VULN_TARGETS:-$HOME/Desktop/cve-research/targets}"   # thư mục chứa các target, chung cho mọi skill vuln-*
 SENDER_EMAIL="${VULN_SENDER_EMAIL:?đặt VULN_SENDER_EMAIL = email gửi (trùng tài khoản trong ~/.msmtprc)}"
 SENDER_NAME="${VULN_SENDER_NAME:?đặt VULN_SENDER_NAME = tên ký cuối email}"
 
