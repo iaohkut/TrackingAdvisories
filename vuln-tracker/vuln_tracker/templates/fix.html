@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "macros.html" import sev, life %}
+{% block title %}Nhánh fix {{ f.id }} · {{ p.name }}{% endblock %}
+{% block crumbs %}/ <a href="/p/{{ p.slug|urlencode }}">{{ p.name }}</a> / <a href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}">{{ f.id }}</a> / nhánh fix{% endblock %}
+{% block content %}
+<section class="head">
+  <h1>Nhánh fix — {{ f.id }} {{ f.title }}</h1>
+  <p class="chips">{{ sev(f.severity) }} {{ life(f) }}</p>
+  <p class="sub">Nhánh <code>{{ branch }}</code> trong <code>{{ p.path }}</code>, so với HEAD của bản checkout. Nhánh chỉ có ở máy;
+    tracker không push. Khi cần gửi cho maintainer (ví dụ vào private fork của advisory), push bằng tay sau khi đã đọc diff.</p>
+</section>
+
+{% if error %}<div class="alert">{{ error }}</div>{% else %}
+<section>
+  <h2>Commit</h2>
+  {% if log.strip() %}<pre class="raw">{{ log }}</pre>{% else %}<p class="muted">Không có commit nào mới hơn HEAD.</p>{% endif %}
+</section>
+<section>
+  <h2>Diff</h2>
+  {% if truncated %}<div class="alert">Diff quá dài, chỉ hiện phần đầu. Xem đầy đủ bằng <code>git diff HEAD...{{ branch }}</code>.</div>{% endif %}
+  <pre class="diff">{% for line in diff.split('\n') %}{% if line.startswith('+++') or line.startswith('---') or line.startswith('diff --git') %}<span class="file">{{ line }}</span>{% elif line.startswith('+') %}<span class="add">{{ line }}</span>{% elif line.startswith('-') %}<span class="del">{{ line }}</span>{% elif line.startswith('@@') %}<span class="hunk">{{ line }}</span>{% else %}{{ line }}{% endif %}
+{% endfor %}</pre>
+</section>
+{% endif %}
+<p><a href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/advisory">→ Trang advisory của {{ f.id }}</a></p>
+{% endblock %}

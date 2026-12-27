@@ -106,8 +106,11 @@ def test_job_runs_sandboxed(root, store, bins):
 
 
 def test_only_safe_kinds_exist():
-    assert set(runner.JOB_KINDS) == {"status", "report", "lab", "advisory_draft"}
+    assert set(runner.JOB_KINDS) == {"status", "report", "lab", "advisory_draft", "fix_branch"}
     assert runner.JOB_KINDS["advisory_draft"].tools == ["Read", "Glob", "Grep"]
+    # the fix job edits files but cannot run anything (no git, no gh): the tracker commits
+    assert runner.JOB_KINDS["fix_branch"].tools == ["Read", "Write", "Edit", "Glob", "Grep"]
+    assert not runner.JOB_KINDS["fix_branch"].writes_target
 
 
 @pytest.mark.parametrize("data", [{"kind": "pr"}, {"kind": "email"}, {"kind": "full"}, {"kind": "lab"},

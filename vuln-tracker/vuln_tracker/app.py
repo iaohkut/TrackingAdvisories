@@ -20,7 +20,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.routing import Route
 
-from . import advisory, pvr_queue, runner, scanner, writer
+from . import advisory, fixbranch, pvr_queue, runner, scanner, writer
 from .mcp_server import build_mcp
 from .scanner import LIFECYCLE, MAX_VIEW_BYTES, SEVERITIES, VIEWABLE_DIRS, Finding, Project
 from .store import Store, TokenInfo
@@ -483,6 +483,19 @@ def create_app(roots: list[Path], store: Store, allowed_hosts: list[str] | None 
             return render_advisory(request, get_project(slug), f, e.status, error=str(e))
         flag = "submitted" if result["result"] == pvr_queue.SENT else "queued"
         return RedirectResponse(f"/p/{slug}/f/{finding_id}/advisory?{flag}=1", status_code=303)
+
+    @app.get("/p/{slug}/f/{finding_id}/fix", response_class=HTMLResponse)
+    async def fix_page(request: Request, slug: str, finding_id: str):
+        p = get_project(slug)
+        f = get_finding(p, finding_id)
+        branch = str(f.get("fix_branch") or "")
+        if not branch:
+            raise HTTPException(404, f"{finding_id} chưa có fix_branch")
+        try:
+            log, text, truncated = await asyncio.to_thread(fixbranch.diff, p, branch)
+        except fixbranch.FixBranchError as e:
+            return page(request, "fix.html", 404, p=p, f=f, branch=branch, error=str(e))
+        return page(request, "fix.html", p=p, f=f, branch=branch, log=log, diff=text, truncated=truncated)
 
     @app.post("/p/{slug}/f/{finding_id}/advisory/queue", response_class=HTMLResponse)
     async def advisory_queue_action(request: Request, slug: str, finding_id: str):

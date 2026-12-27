@@ -182,3 +182,18 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .q-rejected { background: #eee; color: #444; }
 form.qform { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 form.qform .check { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+
+/* per-finding actions (target page) and fix-branch diffs */
+a.button {
+  display: inline-block; font-weight: 600; padding: 3px 10px; border-radius: 6px; white-space: nowrap;
+  border: 1px solid var(--accent); background: var(--accent); color: var(--panel); text-decoration: none;
+}
+a.button:hover { filter: brightness(1.08); }
+.row-actions { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.row-actions form { margin: 0; }
+button.small, a.button.small { font-size: 0.82rem; padding: 3px 10px; }
+pre.diff { background: var(--code-bg); padding: 8px 10px; border-radius: 6px; overflow: auto; max-height: 70vh; font-size: 0.85em; }
+pre.diff .add { color: var(--c-fixed); }
+pre.diff .del { color: var(--danger); }
+pre.diff .hunk { color: var(--c-reported); }
+pre.diff .file { font-weight: 600; }

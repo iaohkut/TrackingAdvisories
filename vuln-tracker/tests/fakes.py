@@ -32,6 +32,11 @@ if mode == "slow":
 emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "<b>Reading</b> the finding"},
       {"type": "tool_use", "name": "Bash", "input": {"command": "cat findings/findings.json"}}]}})
 emit({"type": "user", "message": {"content": [{"type": "tool_result", "content": "{...}", "is_error": False}]}})
+for rel, content in json.loads(os.environ.get("FAKE_FIX_WRITE") or "{}").items():
+    path = os.path.join(os.getcwd(), rel)          # a fix job edits files in its working directory
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        fh.write(content)
 result = {"type": "result", "subtype": "success", "is_error": mode == "fail", "num_turns": 2,
           "duration_ms": 1500, "total_cost_usd": 0.0123,
           "result": "Skill failed: target missing" if mode == "fail" else "All done",

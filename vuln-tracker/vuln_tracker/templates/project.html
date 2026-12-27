@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import sev, life, deadline, run_button, job_table, queue_table, queue_state %}
+{% from "macros.html" import sev, life, deadline, run_button, run_small, job_table, queue_table, queue_state %}
 {% block title %}{{ p.name }} · Vuln Tracker{% endblock %}
 {% block crumbs %}/ {{ p.name }}{% endblock %}
 {% block content %}
@@ -42,8 +42,10 @@
     <h2>Chạy skill</h2>
     {{ run_button(p, 'status', csrf) }}
     {{ run_button(p, 'report', csrf) }}
-    <p class="sub">/vuln-lab và soạn advisory nằm ở trang từng finding. /vuln-pr, /vuln-email, /vuln-full không chạy từ web
-      vì chúng tự gửi ra ngoài; submit advisory đi qua bước duyệt ở trang advisory.</p>
+    <p class="sub">Submit advisory và tạo nhánh fix: dùng nút ở cột "Việc" của từng finding bên dưới (finding đã VERIFIED).
+      Đây là luồng thay cho /vuln-pr: Claude soạn bản nháp, bạn duyệt, tracker gửi đúng nội dung đã duyệt (chỉ qua private
+      report/advisory, không bao giờ PR công khai); nhánh fix được commit ở máy, không push.
+      /vuln-pr, /vuln-email, /vuln-full không chạy từ web vì chúng tự gửi ra ngoài.</p>
   </div>
   <div>
     <h2>Job gần đây</h2>
@@ -81,7 +83,7 @@
     {% if severity %}<a href="?{% if state %}state={{ state|urlencode }}{% endif %}">× bỏ lọc severity</a>{% endif %}
   </div>
   <table>
-    <thead><tr><th>ID</th><th>Severity</th><th>Trạng thái</th><th>Tiêu đề</th><th>Vị trí</th><th>Advisory / CVE</th><th>Hạn</th></tr></thead>
+    <thead><tr><th>ID</th><th>Severity</th><th>Trạng thái</th><th>Tiêu đề</th><th>Vị trí</th><th>Advisory / CVE</th><th>Hạn</th><th>Việc</th></tr></thead>
     <tbody>
     {% for f in shown %}
       <tr>
@@ -99,9 +101,26 @@
           {% if not f.get('cve_id') and not f.get('advisory_url') and not f.reported_via %}<span class="muted">—</span>{% endif %}
         </td>
         <td>{{ deadline(f) }}</td>
+        <td>
+          {% set verified = (f.get('status_verify_vuln') or '')|upper == 'VERIFIED' %}
+          <div class="row-actions">
+          {% if f.lifecycle == 'verified' and verified %}
+            <a class="button small" href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/advisory"
+               title="Soạn, duyệt rồi submit private advisory cho {{ f.id }}">Submit advisory</a>
+          {% elif f.lifecycle in ('reported', 'acknowledged', 'fixed', 'cve') %}
+            <a href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/advisory" class="sub">advisory</a>
+          {% endif %}
+          {% if verified and f.source != 'md' and not f.get('fix_branch') %}
+            {{ run_small(p, 'fix_branch', csrf, f, 'Tạo nhánh fix') }}
+          {% elif f.get('fix_branch') %}
+            <a href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/fix" class="sub" title="{{ f.get('fix_branch') }}">nhánh fix</a>
+          {% endif %}
+          {% if not verified %}<span class="muted" title="Cần status_verify_vuln = VERIFIED">—</span>{% endif %}
+          </div>
+        </td>
       </tr>
     {% else %}
-      <tr><td colspan="7" class="muted">Không có finding khớp bộ lọc.</td></tr>
+      <tr><td colspan="8" class="muted">Không có finding khớp bộ lọc.</td></tr>
     {% endfor %}
     </tbody>
   </table>

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import sev, life, deadline, run_button, job_table %}
+{% from "macros.html" import sev, life, deadline, run_button, job_table, fix_info %}
 {% block title %}{{ f.id }} · {{ p.name }}{% endblock %}
 {% block crumbs %}/ <a href="/p/{{ p.slug|urlencode }}">{{ p.name }}</a> / {{ f.id }}{% endblock %}
 {% block content %}
@@ -34,7 +34,7 @@
     <h2>Disclosure</h2>
     <dl class="meta">
       <dt>Advisory</dt><dd>{% if f.get('advisory_url')|http_url %}<a href="{{ f.get('advisory_url') }}" rel="noreferrer">{{ f.get('advisory_url') }}</a>{% else %}—{% endif %}</dd>
-      <dt>Fix branch</dt><dd>{% if f.get('fix_branch') %}<code>{{ f.get('fix_branch') }}</code>{% else %}—{% endif %}</dd>
+      <dt>Fix branch</dt><dd>{{ fix_info(p, f) }}</dd>
       <dt>Vendor xác nhận</dt><dd>{{ f.get('vendor_ack_date') or '—' }}</dd>
       <dt>Bản vá phát hành</dt><dd>{{ f.get('fix_released_date') or '—' }}</dd>
       <dt>CVE</dt><dd>{{ f.get('cve_id') or '—' }}</dd>
@@ -55,6 +55,11 @@
   <div>
     <h2>Chạy skill</h2>
     {{ run_button(p, 'lab', csrf, f) }}
+    <h3>Nhánh fix</h3>
+    {% if f.get('fix_branch') %}<p>{{ fix_info(p, f) }}</p>
+    {% elif f.source == 'md' %}<p class="muted">Cần findings.json để ghi fix_branch.</p>
+    {% elif (f.get('status_verify_vuln') or '')|upper != 'VERIFIED' %}<p class="muted">Chỉ tạo nhánh fix cho finding đã VERIFIED.</p>
+    {% else %}{{ run_button(p, 'fix_branch', csrf, f) }}{% endif %}
     <h3>Advisory</h3>
     <p><a href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/advisory">{{ 'Xem, sửa và submit bản nháp advisory' if has_draft else 'Soạn bản nháp advisory' }}</a>
       {% for s in submissions if s.ok %}<span class="life life-{{ 'reported' if s.mode == 'real' else 'candidate' }}">{{ 'THỬ' if s.mode == 'test' else 'THẬT' }} · {{ s.destination }}</span>{% endfor %}</p>

@@ -2,6 +2,7 @@
 
 What the container gets:
 - the target folder, read-only unless the job has to write into it (/vuln-report);
+- for a fix-branch job, the worktree of that branch (outside the target), writable;
 - the host's native `claude` binary and ~/.claude/commands (the skills), both read-only;
 - ONE credential for Claude: a long-lived token file, or an API key / OAuth token from the
   tracker's environment, or else only the current *access* token from ~/.claude/.credentials.json.
@@ -99,8 +100,12 @@ def _mount(src: Path, dst: str, readonly: bool) -> list[str]:
 
 def run_args(*, docker_bin: str, image: str, job_id: int, target: Path, writable: bool, auth_var: str,
              claude_binary: Path, commands_dir: Path | None, memory: str, cpus: str,
-             uid: int | None = None, gid: int | None = None) -> list[str]:
-    """`docker run ...` up to and including the image name; the command inside follows."""
+             uid: int | None = None, gid: int | None = None, extra_writable=(),
+             workdir: Path | None = None) -> list[str]:
+    """`docker run ...` up to and including the image name; the command inside follows.
+
+    extra_writable: folders outside the target the job may write (a fix branch's worktree), each
+    mounted at its own path."""
     uid = os.getuid() if uid is None else uid
     gid = os.getgid() if gid is None else gid
     target = target.resolve()
@@ -121,7 +126,10 @@ def run_args(*, docker_bin: str, image: str, job_id: int, target: Path, writable
     if commands_dir and commands_dir.is_dir():
         args += _mount(commands_dir.resolve(), f"{CONTAINER_HOME}/.claude/commands", readonly=True)
     args += _mount(target, str(target), readonly=not writable)
-    args += ["-w", str(target), image]
+    for folder in extra_writable:
+        folder = Path(folder).resolve()
+        args += _mount(folder, str(folder), readonly=False)
+    args += ["-w", str(Path(workdir).resolve() if workdir else target), image]
     return args
 
 

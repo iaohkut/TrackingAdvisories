@@ -95,3 +95,16 @@
   </tbody>
 </table>
 {%- endmacro %}
+
+{% macro run_small(p, kind, csrf, finding, label) -%}
+{% set placed = RUNNER.placement(kind) %}
+<form method="post" action="/p/{{ p.slug|urlencode }}/jobs">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="kind" value="{{ kind }}">
+  <input type="hidden" name="finding_id" value="{{ finding.id }}">
+  <button type="submit" class="secondary small" title="{{ JOB_KINDS[kind].description }} · {{ placed[1] }}"{% if not placed[0] %} disabled{% endif %}>{{ label }}</button>
+</form>
+{%- endmacro %}
+{% macro fix_info(p, f) -%}
+{% if f.get('fix_branch') %}<code>{{ f.get('fix_branch') }}</code> · <a href="/p/{{ p.slug|urlencode }}/f/{{ f.id|urlencode }}/fix">xem diff</a>{% else %}—{% endif %}
+{%- endmacro %}

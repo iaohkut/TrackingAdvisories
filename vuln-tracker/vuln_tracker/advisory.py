@@ -12,6 +12,10 @@ Guard rails:
 - The same finding is not submitted twice to the same destination.
 - A report refused by GitHub's rate limit is queued (see pvr_queue) and sent again once the
   limit window has passed; a send whose outcome is unknown is never repeated automatically.
+- A private vulnerability report ("report") is only sent after GitHub confirms PVR is enabled on
+  the destination. If it is off, or GitHub cannot be asked, nothing is sent; there is no fallback
+  to a public pull request.
+- A real submission adds a line to the Disclosure Timeline of the target's CVE draft, as /vuln-pr does.
 """
 from __future__ import annotations
 
@@ -22,6 +26,7 @@ import subprocess
 import sys
 import threading
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 from . import pvr_queue, writer
@@ -144,6 +149,60 @@ def save_draft(store: Store, project: Project, finding_id: str, data: dict, acto
     return clean
 
 
+# ── disclosure timeline in the CVE draft ─────────────────────────────────
+
+_TIMELINE = re.compile(r"^#{2,3}\s*Disclosure Timeline\s*$", re.I | re.M)
+
+
+def timeline_file(project: Project, finding_id: str) -> Path | None:
+    """The CVE draft whose Disclosure Timeline gets the line: the finding's own draft if there is
+    one, else report/CVE-draft.md. None when the target has no draft (nothing is created)."""
+    report = project.path / "report"
+    for name in (f"{finding_id}-CVE-draft.md", f"CVE-draft-{finding_id}.md", "CVE-draft.md"):
+        path = report / name
+        if path.is_file() and not path.is_symlink():
+            return path
+    return None
+
+
+def add_timeline_line(text: str, day: str, event: str) -> str:
+    """Add one event under "## Disclosure Timeline": a table row if the section has a table,
+    a bullet otherwise; the section is appended if it does not exist."""
+    event = event.replace("|", "\\|").replace("\n", " ")
+    m = _TIMELINE.search(text)
+    if not m:
+        return text.rstrip("\n") + f"\n\n## Disclosure Timeline\n\n| Date | Event |\n|---|---|\n| {day} | {event} |\n"
+    start = m.end()
+    nxt = re.search(r"^#{1,3}\s", text[start:], re.M)
+    end = start + nxt.start() if nxt else len(text)
+    section = text[start:end]
+    lines = section.split("\n")
+    rows = [i for i, line in enumerate(lines) if line.lstrip().startswith("|")]
+    if rows:
+        lines.insert(rows[-1] + 1, f"| {day} | {event} |")
+    else:
+        bullets = [i for i, line in enumerate(lines) if line.lstrip().startswith(("- ", "* "))]
+        at = bullets[-1] + 1 if bullets else len(lines) - (1 if lines and lines[-1] == "" else 0)
+        lines.insert(at, f"- {day}: {event}")
+    section = "\n".join(lines)
+    if nxt and not section.endswith("\n\n"):
+        section = section.rstrip("\n") + "\n\n"
+    return text[:start] + section + text[end:]
+
+
+def record_timeline(store: Store, project: Project, finding_id: str, event: str, actor: str) -> str | None:
+    """Returns the file that got the line (relative), or None when there is no CVE draft."""
+    path = timeline_file(project, finding_id)
+    if path is None:
+        return None
+    with writer.target_lock(store, project.path):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        writer.atomic_write(path, add_timeline_line(text, date.today().isoformat(), event).encode("utf-8"))
+    rel = path.relative_to(project.path).as_posix()
+    store.log_event(project.path, finding_id, "timeline", {"file": rel, "event": event}, actor)
+    return rel
+
+
 # ── submission ────────────────────────────────────────────────────────────
 
 def project_repo(project: Project) -> str | None:
@@ -218,6 +277,19 @@ def _check_destination(config: SubmitConfig, destination: str, method: str) -> N
         raise AdvisoryError(f"method phải là một trong {list(METHODS)}")
 
 
+def check_pvr(config: SubmitConfig, destination: str, env: dict) -> None:
+    """Raise unless GitHub confirms private vulnerability reporting is on for `destination`."""
+    try:
+        enabled = pvr_queue.check_pvr(config.gh_bin, destination, env, config.timeout)
+    except pvr_queue.QueueError as e:
+        raise AdvisoryError(f"Không kiểm tra được private vulnerability reporting của {destination}: {e}. "
+                            f"Chưa gửi gì; thử lại sau.") from None
+    if not enabled:
+        raise AdvisoryError(f"{destination} chưa bật private vulnerability reporting nên GitHub sẽ không nhận báo cáo. "
+                            f"Chưa gửi gì. Tracker không chuyển sang pull request công khai (sẽ làm lộ lỗ hổng): "
+                            f"dùng kênh trong SECURITY.md của repo (ví dụ /vuln-email), hoặc chờ maintainer bật PVR.")
+
+
 def _already_sent(store: Store, project: Project, finding: Finding, destination: str, mode: str) -> str | None:
     for s in store.submissions(project.path, finding.id):
         if s["ok"] and s["destination"].lower() == destination.lower():
@@ -232,6 +304,8 @@ def _send(store: Store, config: SubmitConfig, project: Project, finding: Finding
           expect_queued_at: str | None = None) -> tuple[pvr_queue.Outcome, dict | None, dict | None]:
     """Send through the queue module; record the result. Returns (outcome, submission record, queue entry)."""
     env = _gh_env(config)
+    if method == "report":
+        check_pvr(config, destination, env)
     outcome, entry = pvr_queue.attempt(
         project.path, finding_id=finding.id, repo=destination, method=method, mode=mode, account=config.account,
         payload=payload, gh_bin=config.gh_bin, env=env, timeout=config.timeout, queued_by=queued_by,
@@ -254,7 +328,12 @@ def _send(store: Store, config: SubmitConfig, project: Project, finding: Finding
         changes = {"status": "DISCLOSED", "advisory_url": outcome.url}
         if fix_branch and not finding.get("fix_branch"):
             changes["fix_branch"] = fix_branch
-        writer.update_finding(store, project, finding.id, changes, actor)
+        if project.has_index:
+            writer.update_finding(store, project, finding.id, changes, actor)
+        kind = "private report" if method == "report" else "repository advisory draft"
+        record_timeline(store, project, finding.id,
+                        f"{finding.id} advisory submitted ({kind}, by {config.account}): {outcome.url or outcome.ghsa_id}",
+                        actor)
     return outcome, record, entry
 
 
@@ -289,7 +368,11 @@ def submit(store: Store, config: SubmitConfig, project: Project, finding_id: str
 
     payload = build_payload(draft, project, finding, mode)
     outcome, record, entry = _send(store, config, project, finding, destination, method, mode, payload, actor,
-                                   queued_by=actor)
+                                   queued_by=actor, fix_branch=finding.get("fix_branch") or None)
+    if mode == "real" and outcome.result in (pvr_queue.RATE_LIMITED, pvr_queue.DEFERRED):
+        record_timeline(store, project, finding.id,
+                        f"{finding.id} chưa gửi được (rate limit) — xem report/pvr-queue/, "
+                        f"gửi lại sau {outcome.retry_at}", actor)
     if outcome.result in (pvr_queue.REJECTED, pvr_queue.UNKNOWN):
         hint = ("" if outcome.result == pvr_queue.REJECTED else
                 " — không rõ GitHub đã nhận chưa; đã ghi vào hàng đợi để bạn kiểm tra, sẽ không tự gửi lại")

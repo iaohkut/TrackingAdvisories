@@ -68,16 +68,29 @@ Một finding được tính là **Reported** khi có `status = DISCLOSED`, ho�
 
 ## Runner: chạy skill từ web
 
-Trang project có nút `/vuln-status`, `/vuln-report`; trang finding có `/vuln-lab <ID>` và "Soạn bản nháp advisory". Mỗi nút tạo một **job** chạy `claude -p`; diễn biến hiện trực tiếp ở `/jobs/<id>` và có thể dừng giữa chừng. Job chạy lần lượt từng cái một.
+Trang project có nút `/vuln-status`, `/vuln-report`, và ở mỗi dòng finding đã VERIFIED có nút "Submit advisory" (mở trang advisory) và "Tạo nhánh fix"; trang finding có `/vuln-lab <ID>`, "Tạo nhánh fix" và "Soạn bản nháp advisory". Mỗi nút tạo một **job** chạy `claude -p`; diễn biến hiện trực tiếp ở `/jobs/<id>` và có thể dừng giữa chừng. Job chạy lần lượt từng cái một.
 
 | Job | Lệnh | Công cụ được phép | Chạy ở |
 |---|---|---|---|
 | `/vuln-status` | `/vuln-status <target>` | Bash, Read, Glob, Grep | container, target chỉ đọc |
 | `/vuln-report` | `/vuln-report <target>` | Bash, Read, Write, Edit, Glob, Grep | container, target đọc-ghi |
 | Soạn bản nháp advisory | prompt cố định, trả JSON theo schema | **chỉ** Read, Glob, Grep | container, target chỉ đọc |
+| Tạo nhánh fix | prompt cố định, trả JSON theo schema | Read, Write, Edit, Glob, Grep (**không** Bash) | container, target chỉ đọc, chỉ ghi được bản checkout của nhánh fix |
 | `/vuln-lab` | `/vuln-lab <target> <ID>` | Bash, Read, Write, Edit, Glob, Grep | **tắt**, trừ khi có `--lab-on-host` (khi đó chạy trên máy, không cô lập) |
 
-**Không bao giờ chạy** `/vuln-pr`, `/vuln-email`, `/vuln-full` từ web vì chúng tự gửi ra ngoài.
+**Không bao giờ chạy** `/vuln-pr`, `/vuln-email`, `/vuln-full` từ web vì chúng tự gửi ra ngoài. Phần `/vuln-pr` làm ở máy (nhánh fix) là job "Tạo nhánh fix"; phần gửi đi là trang advisory, có bước duyệt.
+
+### Nhánh fix
+
+Job "Tạo nhánh fix" làm bước 3 → 5 của `/vuln-pr` (tạo nhánh, sửa, commit) mà không push:
+
+1. Chỉ cho finding có `status_verify_vuln = VERIFIED`, chưa có `fix_branch`, và target là một bản clone git. Tên nhánh cố định: `fix/<id>-<tên file finding>`, ví dụ `fix/vuln-002-sqli-report-search`; nếu nhánh đã có thì từ chối.
+2. Tracker tạo nhánh từ `HEAD` của target bằng `git worktree`, đặt ở `<data-dir>/worktrees/<target>/<ID>`. Bản checkout của bạn (nhánh đang đứng, file, `findings/`, `report/`) không bị đụng tới.
+3. Claude sửa code trong worktree đó. Job không có Bash nên không chạy được git; trong container, target được mount chỉ đọc và chỉ worktree ghi được.
+4. Tracker commit trên máy bằng danh tính git của bạn, message do Claude trả về, thêm `Co-Authored-By: $VULN_COAUTHOR` nếu biến này có. git chạy với hooks, fsmonitor và mọi giao thức mạng bị tắt, và chỉ định rõ `--git-dir`/`--work-tree` (không tin file `.git` trong worktree, vì job ghi được vào đó).
+5. Ghi `fix_branch` vào `findings.json`, xóa worktree. Job lỗi hoặc Claude không sửa được thì nhánh bị xóa, không để lại gì.
+
+Xem diff ở `/p/<target>/f/<ID>/fix`. Tracker không bao giờ push nhánh; muốn gửi bản vá cho maintainer (ví dụ vào private fork của advisory) thì tự push sau khi đọc diff. Khi submit advisory, tên nhánh được ghi kèm vào hàng đợi và `findings.json`.
 
 ### Cô lập bằng container (mặc định)
 
@@ -119,9 +132,10 @@ Rào chắn khi submit:
 
 - Repo đích phải nằm trong `--submit-repo` (lặp lại được). Không có `--submit-repo` thì submit tắt.
 - Repo đích **khác** repo của target ⇒ **submit thử**: summary có `[TEST]`, mô tả có banner TEST, `findings.json` không đổi; kết quả chỉ lưu trong tracker.
-- Repo đích **là** repo của target ⇒ submit thật: sau khi thành công, finding được đặt `DISCLOSED` và `advisory_url`.
+- Repo đích **là** repo của target ⇒ submit thật: sau khi thành công, finding được đặt `DISCLOSED` và `advisory_url`, và một dòng được thêm vào mục "Disclosure Timeline" của CVE draft (`report/<ID>-CVE-draft.md`, `report/CVE-draft-<ID>.md` hoặc `report/CVE-draft.md`, file nào có trước; không có file nào thì bỏ qua). Báo cáo bị rate limit khi submit cũng được ghi một dòng "chưa gửi được".
 - Mỗi finding chỉ submit một lần cho mỗi repo.
 - `draft` tạo draft advisory riêng tư trên repo (cần quyền admin, hợp với repo của chính bạn); `report` gửi private vulnerability report (cần repo bật PVR, đây là đường của người báo cáo bên ngoài).
+- Với `report`, ngay trước mỗi lần gửi (kể cả gửi lại từ hàng đợi), tracker hỏi GitHub repo đích có bật PVR không. PVR tắt, hoặc không hỏi được GitHub, thì không gửi gì và báo lỗi. Không bao giờ chuyển sang pull request công khai như phương án dự phòng của `/vuln-pr`, vì PR công khai làm lộ lỗ hổng; khi đó dùng kênh trong `SECURITY.md` của repo (ví dụ `/vuln-email`).
 - `--submit-account LOGIN` chọn tài khoản GitHub để submit, mặc định `$VULN_GH_ACCOUNT`; bắt buộc khi có `--submit-repo` (không tự dùng tài khoản đang đăng nhập trong `gh`). Token lấy từ keyring của `gh` (`gh auth token --user LOGIN`), nếu không có thì từ `GITHUB_TOKEN`; trước khi gửi, GitHub phải xác nhận token đúng là của `LOGIN`, nếu không thì dừng (không tự chuyển tài khoản).
 - Lưu ý: cách `draft` cần quyền admin trên repo đích. Nếu tài khoản submit không phải admin của repo đích thì muốn submit thử lên repo đó bằng tài khoản này phải dùng cách `report` (repo cần bật PVR), hoặc chạy với `--submit-account iaohkut`.
 
